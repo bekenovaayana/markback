@@ -6,6 +6,7 @@ from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.models.category import Category
+from app.models.favorite import Favorite
 from app.models.listing import Listing, ListingStatus
 from app.models.promotion import Promotion, PromotionStatus
 from app.repositories.base import BaseRepository
@@ -79,11 +80,18 @@ class ListingRepository(BaseRepository[Listing]):
                 Listing.created_at.desc(),
                 Listing.id.desc(),
             )
+        elif sort == "oldest":
+            stmt = stmt.order_by(promo_rank.asc(), Listing.created_at.asc(), Listing.id.asc())
         else:
             stmt = stmt.order_by(promo_rank.asc(), Listing.created_at.desc(), Listing.id.desc())
 
         if with_owner:
-            stmt = stmt.options(joinedload(Listing.owner), joinedload(Listing.category), selectinload(Listing.images))
+            stmt = stmt.options(
+                joinedload(Listing.owner),
+                joinedload(Listing.category),
+                selectinload(Listing.images),
+                selectinload(Listing.favorites),  # needed for favorites_count property
+            )
         return self._paginate(stmt, page=page, page_size=page_size)
 
     def count_active_by_owner(self, *, owner_id: int) -> int:
@@ -160,6 +168,8 @@ class ListingRepository(BaseRepository[Listing]):
                 else_=3,
             )
             stmt = stmt.order_by(promo_rank.asc(), relevance_rank.asc(), Listing.created_at.desc(), Listing.id.desc())
+        elif sort == "oldest":
+            stmt = stmt.order_by(promo_rank.asc(), Listing.created_at.asc(), Listing.id.asc())
         else:
             stmt = stmt.order_by(promo_rank.asc(), Listing.created_at.desc(), Listing.id.desc())
 

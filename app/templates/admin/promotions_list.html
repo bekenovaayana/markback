@@ -1,0 +1,61 @@
+{% extends "admin/base.html" %}
+{% block content %}
+<div class="card">
+  <h2>Promotion Packages</h2>
+  <form method="get" action="/admin/promotions" class="row" style="margin-bottom:10px;">
+    <input type="text" name="q" value="{{ q or '' }}" placeholder="Search code/title">
+    <select name="is_active">
+      <option value="" {% if is_active is none %}selected{% endif %}>All</option>
+      <option value="true" {% if is_active is sameas true %}selected{% endif %}>Active</option>
+      <option value="false" {% if is_active is sameas false %}selected{% endif %}>Inactive</option>
+    </select>
+    <button type="submit">Apply</button>
+  </form>
+  <form method="post" action="/admin/promotions/packages/create" class="row">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="text" name="code" placeholder="Code" required>
+    <input type="text" name="title" placeholder="Title" required>
+    <input type="number" name="days" value="7" min="1" max="365">
+    <input type="number" name="price" value="1.00" min="0" step="0.01">
+    <button type="submit">Create Package</button>
+  </form>
+</div>
+<div class="card">
+  <table>
+    <thead><tr><th>ID</th><th>Code</th><th>Title</th><th>Days</th><th>Price</th><th>Type</th><th>Active</th><th>Actions</th></tr></thead>
+    <tbody>
+    {% for item in packages %}
+      <tr>
+        <td>{{ item.id }}</td>
+        <td>{{ item.code }}</td>
+        <td>{{ item.title }}</td>
+        <td>{{ item.days }}</td>
+        <td>{{ item.price }} {{ item.currency }}</td>
+        <td>{{ item.promotion_type }}</td>
+        <td>{{ "yes" if item.is_active else "no" }}</td>
+        <td class="actions">
+          <form method="post" action="/admin/promotions/packages/{{ item.id }}/toggle">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <button type="submit" class="secondary">{{ "Disable" if item.is_active else "Enable" }}</button>
+          </form>
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+<div class="card row">
+  <span class="muted">Total: {{ total }}</span>
+  <span class="muted">Page {{ page }} of {{ total_pages if total_pages > 0 else 1 }}</span>
+  <div class="actions">
+    {% set active_param = '' if is_active is none else ('true' if is_active else 'false') %}
+    {% if page > 1 %}
+      <a href="/admin/promotions?page={{ page - 1 }}&page_size={{ page_size }}&q={{ q or '' }}&is_active={{ active_param }}">Previous</a>
+    {% endif %}
+    {% if page < total_pages %}
+      <a href="/admin/promotions?page={{ page + 1 }}&page_size={{ page_size }}&q={{ q or '' }}&is_active={{ active_param }}">Next</a>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}
+

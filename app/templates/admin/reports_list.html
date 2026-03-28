@@ -25,6 +25,7 @@
         </select>
         <input type="hidden" name="page" value="1">
         <button type="submit">Apply Filters</button>
+        <a href="/admin/export/reports.csv?status={{ status_filter or '' }}&target_type={{ target_type_filter or '' }}">Export CSV</a>
     </form>
 </div>
 
@@ -51,9 +52,18 @@
             <tr>
                 <td>#{{ report.id }}</td>
                 <td><span class="badge">{{ report.status.value }}</span></td>
-                <td>{{ report.target_type.value }} #{{ report.target_id }}</td>
+                <td>
+                    {{ report.target_type.value }} #
+                    {% if report.target_type.value == "listing" %}
+                      <a href="/admin/listings?listing_id={{ report.target_id }}">{{ report.target_id }}</a>
+                    {% elif report.target_type.value == "user" %}
+                      <a href="/admin/users/{{ report.target_id }}">{{ report.target_id }}</a>
+                    {% else %}
+                      {{ report.target_id }}
+                    {% endif %}
+                </td>
                 <td>{{ report.reason_code.value }}</td>
-                <td>{{ report.reporter_user_id }}</td>
+                <td><a href="/admin/users/{{ report.reporter_user_id }}">{{ report.reporter_user_id }}</a></td>
                 <td>{{ report.created_at }}</td>
                 <td>{{ report.reviewed_at or "-" }}</td>
                 <td>{{ report.reviewed_by_admin_id or "-" }}</td>

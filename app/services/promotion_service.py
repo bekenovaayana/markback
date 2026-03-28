@@ -13,6 +13,7 @@ from app.models.user import User
 from app.repositories.listing_repository import ListingRepository
 from app.repositories.payment_repository import PaymentRepository
 from app.repositories.promotion_repository import PromotionRepository
+from app.repositories.promotion_package_repository import PromotionPackageRepository
 
 
 class PromotionService:
@@ -21,8 +22,26 @@ class PromotionService:
         self.promotions = PromotionRepository(db)
         self.payments = PaymentRepository(db)
         self.listings = ListingRepository(db)
+        self.packages = PromotionPackageRepository(db)
 
     def get_options(self) -> dict:
+        package_items, _ = self.packages.list(page=1, page_size=50, only_active=True)
+        if package_items:
+            options = [
+                {
+                    "days": p.days,
+                    "price": p.price,
+                    "currency": p.currency,
+                    "package_id": p.id,
+                    "title": p.title,
+                }
+                for p in package_items
+            ]
+            return {
+                "currency": options[0]["currency"],
+                "price_per_day": (options[0]["price"] / Decimal(max(1, options[0]["days"]))),
+                "options": options,
+            }
         currency = "USD"
         price_per_day = Decimal("1.00")
         durations = [7, 30]
@@ -32,7 +51,17 @@ class PromotionService:
             "options": [{"days": d, "price": (price_per_day * Decimal(d)), "currency": currency} for d in durations],
         }
 
-    def checkout(self, *, actor: User, listing_id: int, days: int) -> tuple[Promotion, dict]:
+    def checkout(
+        self,
+        *,
+        actor: User,
+        listing_id: int,
+        days: int,
+        package_id: int | None = None,
+        promotion_type: PromotionType = PromotionType.BOOSTED,
+        target_city: str | None = None,
+        target_category_id: int | None = None,
+    ) -> tuple[Promotion, dict]:
         listing = self.listings.get_by_id(listing_id)
         if not listing or listing.deleted_at is not None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Listing not found")
@@ -41,11 +70,19 @@ class PromotionService:
         if listing.status != ListingStatus.ACTIVE:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Listing must be active to promote")
 
-        opts = self.get_options()
-        price_per_day: Decimal = opts["price_per_day"]
-        currency: str = opts["currency"]
         safe_days = max(1, min(365, int(days)))
-        amount = price_per_day * Decimal(safe_days)
+        package = self.packages.get_by_id(package_id) if package_id else None
+        if package and package.is_active:
+            currency = package.currency
+            amount = package.price
+            safe_days = package.days
+            effective_type = PromotionType(package.promotion_type) if package.promotion_type in {e.value for e in PromotionType} else promotion_type
+        else:
+            opts = self.get_options()
+            price_per_day: Decimal = opts["price_per_day"]
+            currency = opts["currency"]
+            amount = price_per_day * Decimal(safe_days)
+            effective_type = promotion_type
 
         # create a pending payment intent (mock)
         from app.services.payment_service import PaymentService
@@ -57,10 +94,12 @@ class PromotionService:
             user_id=actor.id,
             listing_id=listing.id,
             payment_id=payment.id,
-            promotion_type=PromotionType.BOOSTED,
+            promotion_type=effective_type,
             status=PromotionStatus.PENDING_PAYMENT,
+            package_id=package.id if package else None,
             days=safe_days,
-            target_city=listing.city,
+            target_city=(target_city or listing.city),
+            target_category_id=target_category_id,
             starts_at=now,
             ends_at=now,
             purchased_price=Decimal(amount),
@@ -125,4 +164,23 @@ class PromotionService:
         status: PromotionStatus | None = None,
     ) -> tuple[list[Promotion], int]:
         return self.promotions.list(page=page, page_size=page_size, user_id=actor.id, status=status)
+
+    def list_packages(self, *, only_active: bool, page: int = 1, page_size: int = 50):
+        return self.packages.list(page=page, page_size=page_size, only_active=only_active)
+
+    def create_package(self, *, data: dict):
+        from app.models.promotion_package import PromotionPackage
+
+        item = PromotionPackage(**data)
+        created = self.packages.create(item)
+        self.db.commit()
+        return created
+
+    def update_package(self, *, package_id: int, data: dict):
+        item = self.packages.get_by_id(package_id)
+        if not item:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Package not found")
+        updated = self.packages.update(item, data)
+        self.db.commit()
+        return updated
 

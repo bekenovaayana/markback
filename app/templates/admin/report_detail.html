@@ -6,11 +6,20 @@
         <a href="/admin/reports">Back to list</a>
     </div>
     <p><strong>Status:</strong> <span class="badge">{{ report.status.value }}</span></p>
-    <p><strong>Target:</strong> {{ report.target_type.value }} #{{ report.target_id }}</p>
+    <p><strong>Target:</strong>
+      {{ report.target_type.value }} #
+      {% if report.target_type.value == "listing" %}
+        <a href="/admin/listings?listing_id={{ report.target_id }}">{{ report.target_id }}</a>
+      {% elif report.target_type.value == "user" %}
+        <a href="/admin/users/{{ report.target_id }}">{{ report.target_id }}</a>
+      {% else %}
+        {{ report.target_id }}
+      {% endif %}
+    </p>
     <p><strong>Target preview:</strong> {{ report.target_preview or "-" }}</p>
     <p><strong>Reason code:</strong> {{ report.reason_code.value }}</p>
     <p><strong>Reason text:</strong> {{ report.reason_text or "-" }}</p>
-    <p><strong>Reporter user id:</strong> {{ report.reporter_user_id }}</p>
+    <p><strong>Reporter user id:</strong> <a href="/admin/users/{{ report.reporter_user_id }}">{{ report.reporter_user_id }}</a></p>
     <p><strong>Created at:</strong> {{ report.created_at }}</p>
     <p><strong>Updated at:</strong> {{ report.updated_at }}</p>
     <p><strong>Reviewed by admin id:</strong> {{ report.reviewed_by_admin_id or "-" }}</p>

@@ -16,6 +16,7 @@ class PaymentStatus(str, enum.Enum):
     SUCCESSFUL = "successful"
     FAILED = "failed"
     CANCELLED = "cancelled"
+    REFUNDED = "refunded"
 
 
 class Payment(Base, TimestampMixin):
@@ -23,7 +24,12 @@ class Payment(Base, TimestampMixin):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), nullable=False, index=True)
-    listing_id: Mapped[int] = mapped_column(ForeignKey("listings.id", ondelete="RESTRICT"), nullable=False, index=True)
+    listing_id: Mapped[int | None] = mapped_column(ForeignKey("listings.id", ondelete="RESTRICT"), nullable=True, index=True)
+    promotion_package_id: Mapped[int | None] = mapped_column(
+        ForeignKey("promotion_packages.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
 
     amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
     currency: Mapped[str] = mapped_column(String(3), nullable=False, server_default="USD")
@@ -44,6 +50,7 @@ class Payment(Base, TimestampMixin):
 
     user = relationship("User", back_populates="payments")
     listing = relationship("Listing", back_populates="payments")
+    promotion_package = relationship("PromotionPackage", back_populates="payments")
     promotion = relationship("Promotion", back_populates="payment", uselist=False)
 
 

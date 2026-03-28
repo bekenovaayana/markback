@@ -1,0 +1,98 @@
+{% extends "admin/base.html" %}
+{% block content %}
+<div class="card">
+  <div class="row" style="justify-content: space-between;">
+    <h2>User #{{ user.id }}</h2>
+    <a href="/admin/users">Back to users</a>
+  </div>
+  <p><strong>Name:</strong> {{ user.full_name }}</p>
+  <p><strong>Email:</strong> {{ user.email }}</p>
+  <p><strong>Status:</strong> <span class="badge">{{ user.status.value }}</span></p>
+  <p><strong>Admin:</strong> {{ "yes" if user.is_admin else "no" }}</p>
+  <p><strong>City:</strong> {{ user.city or "-" }}</p>
+  <p><strong>Phone:</strong> {{ user.phone or "-" }}</p>
+  <p><strong>Created:</strong> {{ user.created_at }}</p>
+  <p><strong>Last seen:</strong> {{ user.last_seen_at or "-" }}</p>
+</div>
+
+<div class="card">
+  <h3>Operational stats</h3>
+  <div class="row">
+    <span class="badge">Listings total: {{ stats.listings_total }}</span>
+    <span class="badge">Listings active: {{ stats.listings_active }}</span>
+    <span class="badge">Listings pending: {{ stats.listings_pending }}</span>
+    <span class="badge">Payments total: {{ stats.payments_total }}</span>
+    <span class="badge">Payments successful: {{ stats.payments_success }}</span>
+    <span class="badge">Revenue: {{ stats.payments_revenue }}</span>
+    <span class="badge">Reports submitted: {{ stats.reports_submitted }}</span>
+    <span class="badge">Reports reviewed: {{ stats.reports_reviewed }}</span>
+    <span class="badge">Conversations: {{ stats.conversations_total }}</span>
+    <span class="badge">Messages sent: {{ stats.messages_sent }}</span>
+  </div>
+</div>
+
+<div class="row">
+  <div class="card" style="flex:1; min-width:320px;">
+    <h3>Recent listings</h3>
+    {% if recent_listings %}
+    <table>
+      <thead><tr><th>ID</th><th>Title</th><th>Status</th><th>Created</th></tr></thead>
+      <tbody>
+      {% for item in recent_listings %}
+        <tr>
+          <td><a href="/admin/listings?listing_id={{ item.id }}">{{ item.id }}</a></td>
+          <td>{{ item.title or "-" }}</td>
+          <td>{{ item.status.value }}</td>
+          <td>{{ item.created_at }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p class="muted">No listings yet.</p>
+    {% endif %}
+  </div>
+  <div class="card" style="flex:1; min-width:320px;">
+    <h3>Recent payments</h3>
+    {% if recent_payments %}
+    <table>
+      <thead><tr><th>ID</th><th>Amount</th><th>Status</th><th>Created</th></tr></thead>
+      <tbody>
+      {% for item in recent_payments %}
+        <tr>
+          <td><a href="/admin/payments?user_id={{ user.id }}">{{ item.id }}</a></td>
+          <td>{{ item.amount }} {{ item.currency }}</td>
+          <td>{{ item.status.value }}</td>
+          <td>{{ item.created_at }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p class="muted">No payments yet.</p>
+    {% endif %}
+  </div>
+</div>
+
+<div class="card">
+  <h3>Recent reports submitted</h3>
+  {% if recent_reports %}
+  <table>
+    <thead><tr><th>ID</th><th>Target</th><th>Status</th><th>Created</th></tr></thead>
+    <tbody>
+    {% for r in recent_reports %}
+      <tr>
+        <td><a href="/admin/reports/{{ r.id }}">#{{ r.id }}</a></td>
+        <td>{{ r.target_type.value }} #{{ r.target_id }}</td>
+        <td>{{ r.status.value }}</td>
+        <td>{{ r.created_at }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">No reports submitted.</p>
+  {% endif %}
+</div>
+{% endblock %}
+

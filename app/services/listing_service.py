@@ -55,7 +55,7 @@ class ListingService:
             contact_phone=contact_phone,
             latitude=latitude,
             longitude=longitude,
-            status=ListingStatus.ACTIVE,
+            status=ListingStatus.PENDING_REVIEW,
         )
         if images:
             listing.images = self._build_images(images)
@@ -252,6 +252,40 @@ class ListingService:
         if listing.owner_id != actor.id:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not allowed")
         listing.status = ListingStatus.INACTIVE
+        self.db.flush()
+        self.db.commit()
+        self.db.refresh(listing)
+        return listing
+
+    def approve_listing(self, *, listing_id: int, moderation_note: str | None = None) -> Listing:
+        listing = self.listings.get_by_id(listing_id, with_owner=True)
+        if not listing or listing.deleted_at is not None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Listing not found")
+        if listing.status in (ListingStatus.ARCHIVED, ListingStatus.SOLD):
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Listing cannot be approved")
+        listing.status = ListingStatus.ACTIVE
+        self.db.flush()
+        self.db.commit()
+        self.db.refresh(listing)
+        return listing
+
+    def reject_listing(self, *, listing_id: int, moderation_note: str | None = None) -> Listing:
+        listing = self.listings.get_by_id(listing_id, with_owner=True)
+        if not listing or listing.deleted_at is not None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Listing not found")
+        if listing.status == ListingStatus.ARCHIVED:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Archived listing cannot be rejected")
+        listing.status = ListingStatus.REJECTED
+        self.db.flush()
+        self.db.commit()
+        self.db.refresh(listing)
+        return listing
+
+    def archive_listing(self, *, listing_id: int, moderation_note: str | None = None) -> Listing:
+        listing = self.listings.get_by_id(listing_id, with_owner=True)
+        if not listing or listing.deleted_at is not None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Listing not found")
+        listing.status = ListingStatus.ARCHIVED
         self.db.flush()
         self.db.commit()
         self.db.refresh(listing)

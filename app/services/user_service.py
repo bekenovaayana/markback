@@ -130,13 +130,14 @@ class UserService:
         user.active_listings_count = self.listings.count_active_by_owner(owner_id=user.id)
         return user
 
-    def list_public_user_listings(self, *, user_id: int, page: int, page_size: int) -> tuple[list, int]:
+    def list_public_user_listings(self, *, user_id: int, page: int, page_size: int, sort: str = "newest") -> tuple[list, int]:
         user = self.users.get_by_id(user_id)
         if not user:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
         return self.listings.list_by_owner(
             owner_id=user_id,
             status=ListingStatus.ACTIVE,
+            sort=sort,
             page=page,
             page_size=page_size,
             with_owner=True,

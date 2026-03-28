@@ -1,3 +1,4 @@
+from app.models.admin_audit_log import AdminAuditLog  # noqa: F401
 from app.models.category import Category  # noqa: F401
 from app.models.conversation import Conversation  # noqa: F401
 from app.models.favorite import Favorite  # noqa: F401
@@ -9,6 +10,7 @@ from app.models.message_attachment import MessageAttachment  # noqa: F401
 from app.models.notification import Notification  # noqa: F401
 from app.models.payment import Payment  # noqa: F401
 from app.models.promotion import Promotion  # noqa: F401
+from app.models.promotion_package import PromotionPackage  # noqa: F401
 from app.models.report import Report  # noqa: F401
 from app.models.user import User  # noqa: F401
 

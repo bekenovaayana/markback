@@ -1,0 +1,63 @@
+{% extends "admin/base.html" %}
+{% block content %}
+<div class="card">
+  <h2>Users</h2>
+  <form method="get" action="/admin/users" class="row">
+    <input type="text" name="q" value="{{ q or '' }}" placeholder="Search by email/name">
+    <select name="status">
+      <option value="">All statuses</option>
+      {% for value in status_options %}
+      <option value="{{ value }}" {% if status == value %}selected{% endif %}>{{ value }}</option>
+      {% endfor %}
+    </select>
+    <button type="submit">Apply</button>
+    <a href="/admin/export/users.csv?q={{ q or '' }}&status={{ status or '' }}">Export CSV</a>
+  </form>
+</div>
+<div class="card">
+  <table>
+    <thead><tr><th>ID</th><th>Name</th><th>Email</th><th>Status</th><th>Admin</th><th>Actions</th></tr></thead>
+    <tbody>
+    {% for user in items %}
+      <tr>
+        <td><a href="/admin/users/{{ user.id }}">{{ user.id }}</a></td>
+        <td><a href="/admin/users/{{ user.id }}">{{ user.full_name }}</a></td>
+        <td>{{ user.email }}</td>
+        <td><span class="badge">{{ user.status.value }}</span></td>
+        <td>{{ "yes" if user.is_admin else "no" }}</td>
+        <td class="actions">
+          <a href="/admin/users/{{ user.id }}">Details</a>
+          <a href="/admin/listings?owner_id={{ user.id }}">Listings</a>
+          <a href="/admin/payments?user_id={{ user.id }}">Payments</a>
+          {% if user.status.value != "suspended" %}
+          <form method="post" action="/admin/users/{{ user.id }}/suspend">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <button type="submit" class="secondary">Suspend</button>
+          </form>
+          {% endif %}
+          {% if user.status.value == "suspended" %}
+          <form method="post" action="/admin/users/{{ user.id }}/activate">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <button type="submit">Activate</button>
+          </form>
+          {% endif %}
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+<div class="card row">
+  <span class="muted">Total: {{ total }}</span>
+  <span class="muted">Page {{ page }} of {{ total_pages if total_pages > 0 else 1 }}</span>
+  <div class="actions">
+    {% if page > 1 %}
+      <a href="/admin/users?page={{ page - 1 }}&page_size={{ page_size }}&q={{ q or '' }}&status={{ status or '' }}">Previous</a>
+    {% endif %}
+    {% if page < total_pages %}
+      <a href="/admin/users?page={{ page + 1 }}&page_size={{ page_size }}&q={{ q or '' }}&status={{ status or '' }}">Next</a>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}
+

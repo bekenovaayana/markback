@@ -12,6 +12,7 @@ from app.models.mixins import TimestampMixin
 
 class UserStatus(str, enum.Enum):
     ACTIVE = "active"
+    PENDING_VERIFICATION = "pending_verification"
     SUSPENDED = "suspended"
     DELETED = "deleted"
 
@@ -68,6 +69,7 @@ class User(Base, TimestampMixin):
     notifications = relationship("Notification", back_populates="user", cascade="all, delete-orphan")
     reports_submitted = relationship("Report", foreign_keys="Report.reporter_user_id", back_populates="reporter")
     reports_reviewed = relationship("Report", foreign_keys="Report.reviewed_by_admin_id", back_populates="reviewed_by_admin")
+    admin_audit_logs = relationship("AdminAuditLog", foreign_keys="AdminAuditLog.admin_user_id", back_populates="admin_user")
 
     @property
     def profile_completed(self) -> bool:

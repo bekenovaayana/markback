@@ -1,0 +1,65 @@
+{% extends "admin/base.html" %}
+{% block content %}
+<div class="card">
+  <h2>Listings Moderation</h2>
+  <form method="get" action="/admin/listings" class="row">
+    <input type="text" name="q" value="{{ q or '' }}" placeholder="Search by title">
+    <input type="number" name="listing_id" value="{{ listing_id or '' }}" placeholder="Listing ID">
+    <input type="number" name="owner_id" value="{{ owner_id or '' }}" placeholder="Owner ID">
+    <select name="status">
+      <option value="">All statuses</option>
+      {% for value in status_options %}
+      <option value="{{ value }}" {% if status == value %}selected{% endif %}>{{ value }}</option>
+      {% endfor %}
+    </select>
+    <button type="submit">Apply</button>
+    <a href="/admin/export/listings.csv?q={{ q or '' }}&status={{ status or '' }}&owner_id={{ owner_id or '' }}&listing_id={{ listing_id or '' }}">Export CSV</a>
+  </form>
+</div>
+<div class="card">
+  <table>
+    <thead><tr><th>ID</th><th>Title</th><th>Owner</th><th>Status</th><th>Price</th><th>Actions</th></tr></thead>
+    <tbody>
+    {% for item in items %}
+      <tr>
+        <td>{{ item.id }}</td>
+        <td>{{ item.title }}</td>
+        <td>{{ item.owner_id }}</td>
+        <td><span class="badge">{{ item.status.value }}</span></td>
+        <td>{{ item.price }} {{ item.currency }}</td>
+        <td class="actions">
+          <form method="post" action="/admin/listings/{{ item.id }}/approve">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="text" name="moderation_note" placeholder="Note">
+            <button type="submit">Approve</button>
+          </form>
+          <form method="post" action="/admin/listings/{{ item.id }}/reject">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="text" name="moderation_note" placeholder="Reason">
+            <button type="submit" class="secondary">Reject</button>
+          </form>
+          <form method="post" action="/admin/listings/{{ item.id }}/archive">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="text" name="moderation_note" placeholder="Reason">
+            <button type="submit" class="secondary">Archive</button>
+          </form>
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+<div class="card row">
+  <span class="muted">Total: {{ total }}</span>
+  <span class="muted">Page {{ page }} of {{ total_pages if total_pages > 0 else 1 }}</span>
+  <div class="actions">
+    {% if page > 1 %}
+      <a href="/admin/listings?page={{ page - 1 }}&page_size={{ page_size }}&q={{ q or '' }}&status={{ status or '' }}&owner_id={{ owner_id or '' }}&listing_id={{ listing_id or '' }}">Previous</a>
+    {% endif %}
+    {% if page < total_pages %}
+      <a href="/admin/listings?page={{ page + 1 }}&page_size={{ page_size }}&q={{ q or '' }}&status={{ status or '' }}&owner_id={{ owner_id or '' }}&listing_id={{ listing_id or '' }}">Next</a>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}
+

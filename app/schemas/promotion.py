@@ -30,6 +30,8 @@ class PromotionOption(BaseSchema):
     days: int = Field(ge=1, le=365)
     price: Decimal = Field(ge=0)
     currency: str = Field(default="USD", min_length=3, max_length=3)
+    package_id: int | None = None
+    title: str | None = None
 
 
 class PromotionOptionsResponse(BaseSchema):
@@ -40,7 +42,11 @@ class PromotionOptionsResponse(BaseSchema):
 
 class PromotionCheckoutRequest(BaseSchema):
     listing_id: int = Field(gt=0)
-    days: int = Field(ge=1, le=365)
+    days: int = Field(default=7, ge=1, le=365)
+    package_id: int | None = Field(default=None, gt=0)
+    promotion_type: PromotionType = PromotionType.BOOSTED
+    target_city: str | None = Field(default=None, max_length=120)
+    target_category_id: int | None = Field(default=None, gt=0)
 
 
 class PromotionCheckoutResponse(BaseSchema):
@@ -57,4 +63,40 @@ class PromotionWebhookRequest(BaseSchema):
     payment_provider: str
     payment_intent_id: str
     event: str = Field(description="e.g. payment_succeeded or payment_failed")
+
+
+class PromotionPackageRead(BaseSchema, TimestampFields):
+    id: int
+    code: str
+    title: str
+    description: str | None
+    days: int
+    price: Decimal
+    currency: str
+    promotion_type: str
+    is_active: bool
+    display_order: int
+
+
+class PromotionPackageCreate(BaseSchema):
+    code: str = Field(min_length=2, max_length=80)
+    title: str = Field(min_length=2, max_length=120)
+    description: str | None = Field(default=None, max_length=500)
+    days: int = Field(default=7, ge=1, le=365)
+    price: Decimal = Field(ge=0)
+    currency: str = Field(default="USD", min_length=3, max_length=3)
+    promotion_type: str = Field(default="boosted", min_length=3, max_length=32)
+    is_active: bool = True
+    display_order: int = Field(default=0, ge=0)
+
+
+class PromotionPackageUpdate(BaseSchema):
+    title: str | None = Field(default=None, min_length=2, max_length=120)
+    description: str | None = Field(default=None, max_length=500)
+    days: int | None = Field(default=None, ge=1, le=365)
+    price: Decimal | None = Field(default=None, ge=0)
+    currency: str | None = Field(default=None, min_length=3, max_length=3)
+    promotion_type: str | None = Field(default=None, min_length=3, max_length=32)
+    is_active: bool | None = None
+    display_order: int | None = Field(default=None, ge=0)
 

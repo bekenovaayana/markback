@@ -1,0 +1,36 @@
+{% extends "admin/base.html" %}
+{% block content %}
+<div class="card">
+  <h2>Categories</h2>
+  <form method="post" action="/admin/categories/create" class="row">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="text" name="name" placeholder="Name" required>
+    <input type="text" name="slug" placeholder="Slug" required>
+    <input type="number" name="display_order" value="0" min="0">
+    <button type="submit">Create</button>
+  </form>
+</div>
+<div class="card">
+  <table>
+    <thead><tr><th>ID</th><th>Name</th><th>Slug</th><th>Active</th><th>Order</th><th>Actions</th></tr></thead>
+    <tbody>
+    {% for item in items %}
+      <tr>
+        <td>{{ item.id }}</td>
+        <td>{{ item.name }}</td>
+        <td>{{ item.slug }}</td>
+        <td>{{ "yes" if item.is_active else "no" }}</td>
+        <td>{{ item.display_order }}</td>
+        <td class="actions">
+          <form method="post" action="/admin/categories/{{ item.id }}/toggle">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <button type="submit" class="secondary">{{ "Disable" if item.is_active else "Enable" }}</button>
+          </form>
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}
+

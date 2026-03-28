@@ -10,7 +10,8 @@ from app.schemas.common import BaseSchema, TimestampFields
 
 
 class PaymentCreate(BaseSchema):
-    listing_id: int = Field(gt=0)
+    listing_id: int | None = Field(default=None, gt=0)
+    promotion_package_id: int | None = Field(default=None, gt=0)
     amount: Decimal = Field(ge=0)
     currency: str = Field(default="USD", min_length=3, max_length=3)
 
@@ -22,7 +23,8 @@ class PaymentUpdate(BaseSchema):
 class PaymentRead(BaseSchema, TimestampFields):
     id: int
     user_id: int
-    listing_id: int
+    listing_id: int | None
+    promotion_package_id: int | None
     amount: Decimal
     currency: str
     status: PaymentStatus

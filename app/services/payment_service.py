@@ -19,15 +19,25 @@ class PaymentService:
         self.payments = PaymentRepository(db)
         self.listings = ListingRepository(db)
 
-    def create_payment(self, *, actor: User, listing_id: int, amount: Decimal, currency: str = "USD") -> Payment:
-        listing = self.listings.get_by_id(listing_id)
-        if not listing or listing.deleted_at is not None:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Listing not found")
+    def create_payment(
+        self,
+        *,
+        actor: User,
+        listing_id: int | None,
+        amount: Decimal,
+        currency: str = "USD",
+        promotion_package_id: int | None = None,
+    ) -> Payment:
+        if listing_id is not None:
+            listing = self.listings.get_by_id(listing_id)
+            if not listing or listing.deleted_at is not None:
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Listing not found")
 
         provider_reference = f"mock_pi_{uuid4().hex}"
         payment = Payment(
             user_id=actor.id,
             listing_id=listing_id,
+            promotion_package_id=promotion_package_id,
             amount=amount,
             currency=currency,
             status=PaymentStatus.PENDING,
@@ -88,4 +98,7 @@ class PaymentService:
 
     def list_payments(self, *, actor: User, page: int = 1, page_size: int = 20) -> tuple[list[Payment], int]:
         return self.payments.list(page=page, page_size=page_size, user_id=actor.id)
+
+    def list_all(self, *, page: int = 1, page_size: int = 20) -> tuple[list[Payment], int]:
+        return self.payments.list(page=page, page_size=page_size, user_id=None)
 

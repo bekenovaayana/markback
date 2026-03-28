@@ -25,7 +25,10 @@ from app.models.user import User
 
 class ListingStatus(str, enum.Enum):
     DRAFT = "draft"
+    PENDING_REVIEW = "pending_review"
     ACTIVE = "active"
+    REJECTED = "rejected"
+    ARCHIVED = "archived"
     INACTIVE = "inactive"
     SOLD = "sold"
 
@@ -58,8 +61,20 @@ class Listing(Base, TimestampMixin):
     )
     is_boosted: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="0", index=True)
     view_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
-
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
+
+    @property
+    def favorites_count(self) -> int:
+        """Return count of favorites for this listing.
+
+        Uses already-loaded ``favorites`` relationship when available (avoids
+        N+1).  Falls back to 0 if the relationship is not loaded (e.g. in
+        detached instances or when selectinload was not requested).
+        """
+        try:
+            return len(self.favorites)
+        except Exception:
+            return 0
 
     owner = relationship(User, back_populates="listings")
     category = relationship(Category, back_populates="listings")

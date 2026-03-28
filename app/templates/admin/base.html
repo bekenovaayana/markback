@@ -5,24 +5,120 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{{ title or "Admin" }}</title>
     <style>
-        body { font-family: Arial, sans-serif; margin: 0; background: #f5f6fa; color: #222; }
-        .topbar { background: #111827; color: #fff; padding: 12px 20px; display: flex; justify-content: space-between; align-items: center; }
-        .container { max-width: 1100px; margin: 20px auto; padding: 0 16px; }
-        .card { background: #fff; border-radius: 8px; padding: 16px; box-shadow: 0 1px 3px rgba(0,0,0,0.08); margin-bottom: 16px; }
+        :root {
+            --brand-primary: #00311f;
+            --brand-accent: #EC5E27;
+            --border-soft: rgba(0, 49, 31, 0.22);
+            --text-main: #00311f;
+            --text-muted: rgba(0, 49, 31, 0.72);
+            --success-bg: rgba(0, 49, 31, 0.12);
+            --success-text: #00311f;
+            --error-bg: rgba(236, 94, 39, 0.16);
+            --error-text: #00311f;
+        }
+        * { box-sizing: border-box; }
+        body {
+            font-family: "Inter", "Segoe UI", Arial, sans-serif;
+            margin: 0;
+            background: linear-gradient(180deg, rgba(236, 94, 39, 0.14) 0%, rgba(236, 94, 39, 0.08) 100%);
+            color: var(--text-main);
+        }
+        .topbar {
+            background: var(--brand-primary);
+            color: var(--brand-accent);
+            padding: 14px 22px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-bottom: 1px solid rgba(236, 94, 39, 0.35);
+            position: sticky;
+            top: 0;
+            z-index: 20;
+        }
+        .container { max-width: 1180px; margin: 22px auto; padding: 0 16px; }
+        .card {
+            background: rgba(236, 94, 39, 0.06);
+            backdrop-filter: blur(3px);
+            border-radius: 14px;
+            padding: 16px;
+            border: 1px solid var(--border-soft);
+            box-shadow: 0 6px 20px rgba(0, 49, 31, 0.08);
+            margin-bottom: 16px;
+        }
         table { width: 100%; border-collapse: collapse; }
-        th, td { border-bottom: 1px solid #e5e7eb; text-align: left; padding: 10px; font-size: 14px; }
-        th { background: #f9fafb; }
-        a { color: #1d4ed8; text-decoration: none; }
-        .muted { color: #6b7280; font-size: 13px; }
-        .flash { padding: 10px 12px; border-radius: 6px; margin-bottom: 10px; }
-        .flash.success { background: #e7f8ef; color: #065f46; }
-        .flash.error { background: #fee2e2; color: #991b1b; }
+        th, td {
+            border-bottom: 1px solid rgba(44, 54, 90, 0.12);
+            text-align: left;
+            padding: 10px;
+            font-size: 14px;
+        }
+        th {
+            background: rgba(236, 94, 39, 0.18);
+            color: var(--brand-primary);
+            font-weight: 700;
+        }
+        a { color: var(--brand-primary); text-decoration: none; font-weight: 600; }
+        a:hover { text-decoration: underline; }
+        .muted { color: var(--text-muted); font-size: 13px; }
+        .flash { padding: 11px 12px; border-radius: 10px; margin-bottom: 10px; border: 1px solid transparent; }
+        .flash.success { background: var(--success-bg); color: var(--success-text); border-color: rgba(30, 106, 58, 0.18); }
+        .flash.error { background: var(--error-bg); color: var(--error-text); border-color: rgba(139, 36, 36, 0.18); }
         .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
-        .badge { display: inline-block; font-size: 12px; padding: 4px 8px; border-radius: 999px; background: #e5e7eb; }
-        input, select, textarea, button { font: inherit; padding: 8px 10px; border: 1px solid #d1d5db; border-radius: 6px; }
-        button { background: #111827; color: white; border: none; cursor: pointer; }
-        button.secondary { background: #4b5563; }
-        .actions { display: flex; gap: 8px; }
+        .badge {
+            display: inline-block;
+            font-size: 12px;
+            padding: 5px 10px;
+            border-radius: 999px;
+            background: rgba(236, 94, 39, 0.16);
+            color: var(--brand-primary);
+            border: 1px solid rgba(0, 49, 31, 0.14);
+        }
+        input, select, textarea, button {
+            font: inherit;
+            padding: 8px 10px;
+            border: 1px solid rgba(0, 49, 31, 0.25);
+            border-radius: 9px;
+            background: rgba(236, 94, 39, 0.06);
+            color: var(--text-main);
+        }
+        textarea { min-height: 70px; }
+        input:focus, select:focus, textarea:focus {
+            outline: none;
+            border-color: var(--brand-accent);
+            box-shadow: 0 0 0 3px rgba(236, 94, 39, 0.24);
+        }
+        button {
+            background: var(--brand-primary);
+            color: var(--brand-accent);
+            border: none;
+            cursor: pointer;
+            font-weight: 700;
+            transition: transform 0.06s ease, opacity 0.2s ease;
+        }
+        button:hover { opacity: 0.93; }
+        button:active { transform: translateY(1px); }
+        button.secondary { background: var(--brand-accent); color: var(--brand-primary); }
+        .actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+        .admin-nav {
+            background: rgba(255, 255, 255, 0.72);
+            border: 1px solid var(--border-soft);
+        }
+        .admin-nav a {
+            display: inline-block;
+            padding: 7px 11px;
+            border-radius: 999px;
+            text-decoration: none;
+            background: transparent;
+            color: var(--brand-primary);
+        }
+        .admin-nav a:hover {
+            background: rgba(236, 94, 39, 0.2);
+            text-decoration: none;
+        }
+        @media (max-width: 800px) {
+            .container { margin: 14px auto; }
+            th, td { font-size: 13px; padding: 8px; }
+        }
     </style>
 </head>
 <body>
@@ -39,6 +135,18 @@
         </div>
     </div>
     <div class="container">
+        {% if admin_user %}
+        <div class="card row admin-nav">
+            <a href="/admin/dashboard">Dashboard</a>
+            <a href="/admin/users">Users</a>
+            <a href="/admin/listings">Listings</a>
+            <a href="/admin/categories">Categories</a>
+            <a href="/admin/reports">Reports</a>
+            <a href="/admin/payments">Payments</a>
+            <a href="/admin/promotions">Promotions</a>
+            <a href="/admin/audit-logs">Audit Logs</a>
+        </div>
+        {% endif %}
         {% for flash in flashes or [] %}
             <div class="flash {{ flash.level }}">{{ flash.message }}</div>
         {% endfor %}

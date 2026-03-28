@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from sqlalchemy.orm import Session
 
+from app.models.category import Category
 from app.schemas.category import CategoryPublicRead
 from app.repositories.category_repository import CategoryRepository
 
@@ -21,3 +22,22 @@ class CategoryService:
             )
             for category, count in rows
         ]
+
+    def list_all(self, *, page: int = 1, page_size: int = 50):
+        return self.categories.list(page=page, page_size=page_size)
+
+    def create(self, *, data: dict) -> Category:
+        item = Category(**data)
+        created = self.categories.create(item)
+        self.categories.db.commit()
+        return created
+
+    def update(self, *, category_id: int, data: dict) -> Category:
+        item = self.categories.get_by_id(category_id)
+        if not item:
+            from fastapi import HTTPException, status
+
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Category not found")
+        updated = self.categories.update(item, data)
+        self.categories.db.commit()
+        return updated

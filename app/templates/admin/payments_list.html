@@ -1,0 +1,56 @@
+{% extends "admin/base.html" %}
+{% block content %}
+<div class="card">
+  <h2>Payments</h2>
+  <form method="get" action="/admin/payments" class="row">
+    <input type="number" name="user_id" value="{{ user_id or '' }}" placeholder="User ID">
+    <input type="number" name="listing_id" value="{{ listing_id or '' }}" placeholder="Listing ID">
+    <input type="text" name="provider" value="{{ provider or '' }}" placeholder="Provider">
+    <select name="status">
+      <option value="">All statuses</option>
+      {% for value in status_options %}
+      <option value="{{ value }}" {% if status == value %}selected{% endif %}>{{ value }}</option>
+      {% endfor %}
+    </select>
+    <button type="submit">Apply</button>
+    <a href="/admin/export/payments.csv?status={{ status or '' }}&provider={{ provider or '' }}&user_id={{ user_id or '' }}&listing_id={{ listing_id or '' }}">Export CSV</a>
+  </form>
+</div>
+<div class="card">
+  <table>
+    <thead><tr><th>ID</th><th>User</th><th>Listing</th><th>Amount</th><th>Status</th><th>Provider</th><th>Paid at</th></tr></thead>
+    <tbody>
+    {% for item in items %}
+      <tr>
+        <td>{{ item.id }}</td>
+        <td><a href="/admin/users/{{ item.user_id }}">{{ item.user_id }}</a></td>
+        <td>
+          {% if item.listing_id %}
+            <a href="/admin/listings?listing_id={{ item.listing_id }}">{{ item.listing_id }}</a>
+          {% else %}
+            -
+          {% endif %}
+        </td>
+        <td>{{ item.amount }} {{ item.currency }}</td>
+        <td><span class="badge">{{ item.status.value }}</span></td>
+        <td>{{ item.provider }}</td>
+        <td>{{ item.paid_at or "-" }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+<div class="card row">
+  <span class="muted">Total: {{ total }}</span>
+  <span class="muted">Page {{ page }} of {{ total_pages if total_pages > 0 else 1 }}</span>
+  <div class="actions">
+    {% if page > 1 %}
+      <a href="/admin/payments?page={{ page - 1 }}&page_size={{ page_size }}&status={{ status or '' }}&provider={{ provider or '' }}&user_id={{ user_id or '' }}&listing_id={{ listing_id or '' }}">Previous</a>
+    {% endif %}
+    {% if page < total_pages %}
+      <a href="/admin/payments?page={{ page + 1 }}&page_size={{ page_size }}&status={{ status or '' }}&provider={{ provider or '' }}&user_id={{ user_id or '' }}&listing_id={{ listing_id or '' }}">Next</a>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}
+

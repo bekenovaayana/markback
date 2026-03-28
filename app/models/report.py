@@ -13,6 +13,7 @@ from app.models.mixins import TimestampMixin
 class ReportTargetType(str, enum.Enum):
     LISTING = "listing"
     USER = "user"
+    MESSAGE = "message"
 
 
 class ReportReasonCode(str, enum.Enum):

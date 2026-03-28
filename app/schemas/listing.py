@@ -110,7 +110,10 @@ class ListingImageReorderRequest(BaseSchema):
 
 class ListingMyStatus(str, Enum):
     DRAFT = "draft"
+    PENDING_REVIEW = "pending_review"
     ACTIVE = "active"
+    REJECTED = "rejected"
+    ARCHIVED = "archived"
     INACTIVE = "inactive"
     SOLD = "sold"
 
@@ -135,6 +138,7 @@ class ListingRead(BaseSchema, TimestampFields):
     status: ListingStatus
     is_boosted: bool
     view_count: int = 0
+    favorites_count: int = 0
     deleted_at: datetime | None
 
 

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   type CategoryPublic,
   type ListingMine,
@@ -14,9 +15,9 @@ import {
   login,
   setToken,
 } from './api';
-import { FIXED_CATEGORY_CHIPS, resolveCategoryIds } from './categoryConfig';
+import { categoriesForForm } from './categoryConfig';
 
-type StatusTab = 'active' | 'draft' | 'inactive' | 'sold' | 'pending_payment';
+export type StatusTab = 'active' | 'draft' | 'inactive' | 'sold' | 'pending_payment';
 
 const STATUS_TABS: { key: StatusTab; label: string }[] = [
   { key: 'active', label: 'Активные' },
@@ -42,11 +43,26 @@ const SORT_OPTIONS: { value: 'newest' | 'price_asc' | 'price_desc'; label: strin
 
 type PendingRow = { promotion: PromotionRead; listing: ListingMine | null };
 
-export function MyListings({ token }: { token: string }) {
+export function MyListings({
+  token,
+  refreshKey,
+  tabRequest,
+  onTabRequestConsumed,
+  pendingCategoryFilterId,
+  onPendingCategoryFilterConsumed,
+}: {
+  token: string;
+  refreshKey: number;
+  tabRequest: StatusTab | null;
+  onTabRequestConsumed: () => void;
+  pendingCategoryFilterId: number | undefined;
+  onPendingCategoryFilterConsumed: () => void;
+}) {
+  const navigate = useNavigate();
   const [categories, setCategories] = useState<CategoryPublic[]>([]);
+  const [categoriesReady, setCategoriesReady] = useState(false);
   const [tab, setTab] = useState<StatusTab>('active');
-  const [chipCategoryLabel, setChipCategoryLabel] = useState<string | null>(null);
-  const [modalCategoryLabel, setModalCategoryLabel] = useState<string | null>(null);
+  const [filterCategoryId, setFilterCategoryId] = useState<number | null>(null);
   const [sort, setSort] = useState<'newest' | 'price_asc' | 'price_desc'>('newest');
   const [listings, setListings] = useState<ListingMine[]>([]);
   const [pendingRows, setPendingRows] = useState<PendingRow[]>([]);
@@ -55,27 +71,27 @@ export function MyListings({ token }: { token: string }) {
   const [sortOpen, setSortOpen] = useState(false);
   const [categoryOpen, setCategoryOpen] = useState(false);
 
-  const labelToId = useMemo(() => {
-    return resolveCategoryIds(categories.map((c) => ({ id: c.id, slug: c.slug })));
-  }, [categories]);
+  const selectableChips = useMemo(() => categoriesForForm(categories), [categories]);
 
-  const effectiveCategoryId =
-    (chipCategoryLabel && labelToId.get(chipCategoryLabel)) ?? null;
+  const categoryIdForQuery =
+    filterCategoryId != null && filterCategoryId > 0 ? filterCategoryId : null;
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
-        const c = await fetchCategories(token);
+        const c = await fetchCategories();
         if (!cancelled) setCategories(c);
       } catch {
         if (!cancelled) setCategories([]);
+      } finally {
+        if (!cancelled) setCategoriesReady(true);
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [token]);
+  }, []);
 
   const loadListings = useCallback(async () => {
     setLoading(true);
@@ -98,7 +114,7 @@ export function MyListings({ token }: { token: string }) {
       } else {
         const page = await fetchMyListings(token, {
           status: tab,
-          category_id: effectiveCategoryId && effectiveCategoryId > 0 ? effectiveCategoryId : null,
+          category_id: categoryIdForQuery,
           sort,
         });
         setListings(page.items);
@@ -111,17 +127,33 @@ export function MyListings({ token }: { token: string }) {
     } finally {
       setLoading(false);
     }
-  }, [token, tab, effectiveCategoryId, sort]);
+  }, [token, tab, categoryIdForQuery, sort]);
 
   useEffect(() => {
     loadListings();
-  }, [loadListings]);
+  }, [loadListings, refreshKey]);
+
+  useEffect(() => {
+    if (tabRequest) {
+      setTab(tabRequest);
+      onTabRequestConsumed();
+    }
+  }, [tabRequest, onTabRequestConsumed]);
+
+  useEffect(() => {
+    if (pendingCategoryFilterId === undefined) return;
+    if (!categoriesReady) return;
+    const id = pendingCategoryFilterId > 0 ? pendingCategoryFilterId : null;
+    const valid = id != null && selectableChips.some((c) => c.id === id);
+    setFilterCategoryId(valid ? id : null);
+    onPendingCategoryFilterConsumed();
+  }, [pendingCategoryFilterId, categoriesReady, selectableChips, onPendingCategoryFilterConsumed]);
 
   const filteredPending = useMemo(() => {
     if (tab !== 'pending_payment') return [];
-    if (!effectiveCategoryId) return pendingRows;
-    return pendingRows.filter((r) => r.listing?.category_id === effectiveCategoryId);
-  }, [tab, pendingRows, effectiveCategoryId]);
+    if (!categoryIdForQuery) return pendingRows;
+    return pendingRows.filter((r) => r.listing?.category_id === categoryIdForQuery);
+  }, [tab, pendingRows, categoryIdForQuery]);
 
   const displayListings =
     tab === 'pending_payment'
@@ -145,21 +177,20 @@ export function MyListings({ token }: { token: string }) {
         })
       : [];
 
-  function onChipClick(label: string) {
-    if (chipCategoryLabel === label) setChipCategoryLabel(null);
-    else setChipCategoryLabel(label);
+  function onChipClick(id: number) {
+    setFilterCategoryId((cur) => (cur === id ? null : id));
   }
 
-  function applyModalCategory(label: string | null) {
-    setModalCategoryLabel(label);
-    setChipCategoryLabel(label);
+  function applyModalCategory(id: number | null) {
+    setFilterCategoryId(id);
     setCategoryOpen(false);
   }
 
+  const filterLabel =
+    filterCategoryId != null ? selectableChips.find((c) => c.id === filterCategoryId)?.label : null;
+
   const categoryButtonText =
-    chipCategoryLabel == null
-      ? 'Категория: все'
-      : `Категория: ${chipCategoryLabel}`;
+    filterLabel == null ? 'Категория: все' : `Категория: ${filterLabel}`;
 
   const sortButtonText = `Сортировать: ${SORT_OPTIONS.find((o) => o.value === sort)?.label ?? ''}`;
 
@@ -170,32 +201,31 @@ export function MyListings({ token }: { token: string }) {
 
   return (
     <section className="ml ls-root">
-      <h2 className="ml-title">Мои объявления</h2>
+      <div className="ml-title-row">
+        <h2 className="ml-title">Мои объявления</h2>
+        <button type="button" className="ml-cta ml-cta--inline" onClick={() => navigate('/listings/new')}>
+          Post a Listing
+        </button>
+      </div>
 
-      <div className="ml-chips" role="list">
+      <div className="ml-chips ml-chips--cat-grid" role="list">
         <button
           type="button"
-          className={`ml-chip ${chipCategoryLabel === null ? 'ml-chip--active' : ''}`}
-          onClick={() => setChipCategoryLabel(null)}
+          className={`ml-chip ${filterCategoryId === null ? 'ml-chip--active' : ''}`}
+          onClick={() => setFilterCategoryId(null)}
         >
           Все
         </button>
-        {FIXED_CATEGORY_CHIPS.map((c) => {
-          const resolved = labelToId.get(c.label);
-          const missing = resolved == null;
-          return (
-            <button
-              key={c.label}
-              type="button"
-              disabled={missing}
-              title={missing ? 'Нет совпадения в каталоге API — добавьте категорию с slug из categoryConfig' : ''}
-              className={`ml-chip ${chipCategoryLabel === c.label ? 'ml-chip--active' : ''}`}
-              onClick={() => onChipClick(c.label)}
-            >
-              {c.label}
-            </button>
-          );
-        })}
+        {selectableChips.map((c) => (
+          <button
+            key={`${c.id}-${c.label}`}
+            type="button"
+            className={`ml-chip ${filterCategoryId === c.id ? 'ml-chip--active' : ''}`}
+            onClick={() => onChipClick(c.id)}
+          >
+            {c.label}
+          </button>
+        ))}
       </div>
 
       <div className="ml-status-tabs" role="tablist">
@@ -237,8 +267,8 @@ export function MyListings({ token }: { token: string }) {
           <p>
             Разместите объявление на <strong>Temshik</strong> — так покупатели быстрее вас найдут.
           </p>
-          <button type="button" className="ml-cta">
-            Подать объявление
+          <button type="button" className="ml-cta" onClick={() => navigate('/listings/new')}>
+            Post a Listing
           </button>
         </div>
       )}
@@ -322,21 +352,16 @@ export function MyListings({ token }: { token: string }) {
           >
             Очистить фильтр
           </button>
-          {FIXED_CATEGORY_CHIPS.map((c) => {
-            const id = labelToId.get(c.label);
-            const disabled = id == null;
-            return (
-              <button
-                key={c.label}
-                type="button"
-                disabled={disabled}
-                className={`ml-sheet-item ${modalCategoryLabel === c.label ? 'ml-sheet-item--active' : ''}`}
-                onClick={() => applyModalCategory(c.label)}
-              >
-                {c.label}
-              </button>
-            );
-          })}
+          {selectableChips.map((c) => (
+            <button
+              key={`${c.id}-${c.label}`}
+              type="button"
+              className={`ml-sheet-item ${filterCategoryId === c.id ? 'ml-sheet-item--active' : ''}`}
+              onClick={() => applyModalCategory(c.id)}
+            >
+              {c.label}
+            </button>
+          ))}
         </ModalSheet>
       )}
     </section>
@@ -373,13 +398,28 @@ function ModalSheet({
 }
 
 export function ProfileShell() {
+  const location = useLocation();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loginError, setLoginError] = useState<string | null>(null);
   const [me, setMe] = useState<{ full_name?: string } | null>(null);
   const [tick, setTick] = useState(0);
+  const [listVersion, setListVersion] = useState(0);
+  const [tabRequest, setTabRequest] = useState<StatusTab | null>(null);
+  const [pendingCategoryFilterId, setPendingCategoryFilterId] = useState<number | undefined>(undefined);
 
   const activeToken = getToken();
+
+  useEffect(() => {
+    const st = location.state as
+      | { refreshMyListings?: number; listingsTab?: StatusTab; filterCategoryId?: number; authError?: string }
+      | undefined;
+    if (st?.authError) setLoginError(st.authError);
+    if (st?.refreshMyListings === undefined) return;
+    setListVersion((v) => v + 1);
+    if (st.listingsTab) setTabRequest(st.listingsTab);
+    if (st.filterCategoryId !== undefined) setPendingCategoryFilterId(st.filterCategoryId);
+  }, [location.key, location.state]);
 
   useEffect(() => {
     if (!activeToken) return;
@@ -408,7 +448,9 @@ export function ProfileShell() {
   return (
     <div className="app-shell">
       <header className="app-header">
-        <span className="logo">Temshik</span>
+        <Link to="/" className="logo link-logo">
+          Temshik
+        </Link>
         <nav className="nav-icons" aria-label="Действия">
           <button type="button" className="icon-btn" title="Уведомления" aria-label="Уведомления">
             🔔
@@ -450,15 +492,26 @@ export function ProfileShell() {
                 </button>
               </div>
             </div>
-            <MyListings token={activeToken} />
+            <MyListings
+              token={activeToken}
+              refreshKey={listVersion}
+              tabRequest={tabRequest}
+              onTabRequestConsumed={() => setTabRequest(null)}
+              pendingCategoryFilterId={pendingCategoryFilterId}
+              onPendingCategoryFilterConsumed={() => setPendingCategoryFilterId(undefined)}
+            />
           </>
         )}
       </main>
 
       <footer className="bottom-nav" role="navigation">
+        <Link to="/" className="bottom-nav-item">
+          Главная
+        </Link>
+        <Link to="/listings/new" className="bottom-nav-item">
+          Подать
+        </Link>
         <span className="bottom-nav-item bottom-nav-item--active">Профиль</span>
-        <span className="bottom-nav-item muted">Поиск</span>
-        <span className="bottom-nav-item muted">Чаты</span>
       </footer>
     </div>
   );

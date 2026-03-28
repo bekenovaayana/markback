@@ -20,16 +20,27 @@ export function setToken(token: string | null) {
 
 async function request<T>(
   path: string,
-  options: RequestInit & { token?: string | null } = {},
+  options: RequestInit & { token?: string | null; publicEndpoint?: boolean } = {},
 ): Promise<T> {
-  const token = options.token ?? getToken();
+  const { publicEndpoint, token: tokenOption, ...fetchOpts } = options;
+  const token =
+    publicEndpoint === true
+      ? null
+      : tokenOption !== undefined
+        ? tokenOption
+        : getToken();
   const headers: HeadersInit = {
-    ...(options.body ? { 'Content-Type': 'application/json' } : {}),
-    ...(options.headers || {}),
+    ...(fetchOpts.body ? { 'Content-Type': 'application/json' } : {}),
+    ...(fetchOpts.headers || {}),
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
   };
-  const res = await fetch(`${API_BASE}${path}`, { ...options, headers });
+  const res = await fetch(`${API_BASE}${path}`, { ...fetchOpts, headers });
   if (!res.ok) {
+    if (res.status === 401 && publicEndpoint !== true) {
+      // Keep UI state consistent: invalid token should not remain in storage.
+      setToken(null);
+      throw new Error('Session expired. Please login again.');
+    }
     const text = await res.text();
     let detail = text;
     try {
@@ -87,8 +98,38 @@ export async function login(email: string, password: string) {
   return data;
 }
 
-export async function fetchCategories(token: string) {
-  return request<CategoryPublic[]>('/categories', { token });
+/** Публичный эндпоинт: без Authorization (чтобы просроченный JWT не ломал список категорий). */
+export async function fetchCategories(_token?: string | null) {
+  return request<CategoryPublic[]>('/categories?limit=500', { publicEndpoint: true });
+}
+
+export type ListingPublic = {
+  id: number;
+  title: string;
+  description: string;
+  price: string;
+  currency: string;
+  city: string;
+  is_boosted: boolean;
+  images: ListingImage[];
+  category: { id: number; name: string; slug: string };
+};
+
+export type HomePayload = {
+  categories: CategoryPublic[];
+  recommended: ListingPublic[];
+  latest: ListingPublic[];
+};
+
+export async function fetchHome(params?: { categoryId?: number | null; itemsLimit?: number }) {
+  const sp = new URLSearchParams();
+  if (params?.categoryId != null && params.categoryId > 0) {
+    sp.set('category_id', String(params.categoryId));
+  }
+  sp.set('items_limit', String(params?.itemsLimit ?? 40));
+  sp.set('categories_limit', '100');
+  const q = sp.toString();
+  return request<HomePayload>(`/home?${q}`);
 }
 
 export async function fetchMyListings(
@@ -124,4 +165,43 @@ export async function fetchListingPreview(token: string, listingId: number) {
 
 export async function fetchMe(token: string) {
   return request<Record<string, unknown>>('/users/me', { token });
+}
+
+export async function createDraftListing(token: string) {
+  return request<ListingMine>('/listings/drafts', {
+    method: 'POST',
+    body: JSON.stringify({ currency: 'USD' }),
+    token,
+  });
+}
+
+export async function updateDraftListing(token: string, listingId: number, body: Record<string, unknown>) {
+  return request<ListingMine>(`/listings/drafts/${listingId}`, {
+    method: 'PUT',
+    body: JSON.stringify(body),
+    token,
+  });
+}
+
+export async function publishListing(token: string, listingId: number) {
+  return request<{ detail: string; listing: ListingMine }>(`/listings/${listingId}/publish`, {
+    method: 'POST',
+    body: JSON.stringify({}),
+    token,
+  });
+}
+
+export async function uploadListingImageFile(token: string, file: File): Promise<{ url: string }> {
+  const fd = new FormData();
+  fd.append('file', file);
+  const res = await fetch(`${API_BASE}/uploads/images`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+    body: fd,
+  });
+  const text = await res.text();
+  if (!res.ok) {
+    throw new Error(`${res.status}: ${text}`);
+  }
+  return JSON.parse(text) as { url: string };
 }

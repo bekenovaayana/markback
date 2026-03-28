@@ -13,7 +13,8 @@ from starlette.middleware.sessions import SessionMiddleware
 from app.api.api_router import api_router
 from app.core.config import settings
 from app.db.base import Base
-from app.db.session import engine
+from app.db.seed_marketplace_categories import ensure_marketplace_categories
+from app.db.session import SessionLocal, engine
 from app.models import __all_models  # noqa: F401
 from app.web.admin import router as admin_router
 
@@ -75,12 +76,22 @@ app.include_router(admin_router)
 
 
 @app.on_event("startup")
-def _auto_create_db_for_local_sqlite() -> None:
+def _local_db_bootstrap() -> None:
+    """SQLite: создать таблицы. Любой local + AUTO_CREATE_DB: всегда засидить 10 категорий (и активировать по slug)."""
     if settings.ENV != "local" or not settings.AUTO_CREATE_DB:
         return
-    if not settings.sqlalchemy_database_uri.startswith("sqlite"):
-        return
-    Base.metadata.create_all(bind=engine)
+    if settings.sqlalchemy_database_uri.startswith("sqlite"):
+        Base.metadata.create_all(bind=engine)
+    db = SessionLocal()
+    try:
+        ensure_marketplace_categories(db)
+        db.commit()
+    except Exception:
+        db.rollback()
+        logger.exception("Не удалось засидить категории при старте")
+        raise
+    finally:
+        db.close()
 
 uploads_path = Path(settings.UPLOADS_DIR)
 uploads_path.mkdir(parents=True, exist_ok=True)

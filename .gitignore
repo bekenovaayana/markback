@@ -1,0 +1,20 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+venv/
+.venv/
+env/
+
+# Tests / local DB
+.pytest_cache/
+*.sqlite3
+
+# Local uploads (generated at runtime)
+uploads/
+
+# Env
+.env
+.env.local

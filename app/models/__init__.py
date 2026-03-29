@@ -11,4 +11,5 @@ from app.models.promotion import Promotion  # noqa: F401
 from app.models.promotion_package import PromotionPackage  # noqa: F401
 from app.models.report import Report  # noqa: F401
 from app.models.user import User  # noqa: F401
+from app.models.wallet import Wallet, WalletTransaction  # noqa: F401
 

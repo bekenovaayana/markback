@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
@@ -11,6 +12,7 @@ from app.core.dependencies import get_current_user
 from app.db.session import get_db
 from app.models.user import User
 from app.repositories.favorite_repository import FavoriteRepository
+from app.repositories.promotion_repository import PromotionRepository
 from app.schemas.listing import ListingDraftCreate, ListingWithOwnerRead
 from app.services.listing_serializers import listing_to_with_owner_read
 from app.services.listing_service import ListingService
@@ -42,7 +44,12 @@ def create_draft_root(
     fav_ids = FavoriteRepository(db).listing_ids_favorited_by_user(
         user_id=current_user.id, listing_ids=[raw.id]
     )
-    return listing_to_with_owner_read(raw, actor=current_user, favorited_listing_ids=fav_ids)
+    promo_ids = PromotionRepository(db).listing_ids_with_active_promotion(
+        [raw.id], at=datetime.now(timezone.utc)
+    )
+    return listing_to_with_owner_read(
+        raw, actor=current_user, favorited_listing_ids=fav_ids, promoted_listing_ids=promo_ids
+    )
 
 
 @router.get(
@@ -66,4 +73,9 @@ def get_owned_listing_as_draft(
     fav_ids = FavoriteRepository(db).listing_ids_favorited_by_user(
         user_id=current_user.id, listing_ids=[listing.id]
     )
-    return listing_to_with_owner_read(listing, actor=current_user, favorited_listing_ids=fav_ids)
+    promo_ids = PromotionRepository(db).listing_ids_with_active_promotion(
+        [listing.id], at=datetime.now(timezone.utc)
+    )
+    return listing_to_with_owner_read(
+        listing, actor=current_user, favorited_listing_ids=fav_ids, promoted_listing_ids=promo_ids
+    )

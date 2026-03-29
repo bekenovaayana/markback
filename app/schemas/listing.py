@@ -191,6 +191,7 @@ class ListingRead(BaseSchema, TimestampFields):
     longitude: Decimal | None
     status: ListingStatus
     is_boosted: bool
+    is_promoted: bool = False
     view_count: int = 0
     favorites_count: int = 0
     deleted_at: datetime | None
@@ -255,6 +256,7 @@ class ListingPublicRead(BaseSchema, TimestampFields):
     longitude: Decimal | None
     status: ListingStatus
     is_boosted: bool
+    is_promoted: bool = False
     view_count: int = 0
     favorites_count: int = 0
     owner: UserPublicRead

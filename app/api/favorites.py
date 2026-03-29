@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+from datetime import datetime, timezone
+
 from fastapi import APIRouter, Depends, Query, Response, status
 from sqlalchemy.orm import Session
 
 from app.core.dependencies import get_current_user
 from app.db.session import get_db
 from app.models.user import User
+from app.repositories.promotion_repository import PromotionRepository
 from app.schemas.common import Page, PageMeta
 from app.models.favorite import Favorite
 from app.schemas.favorite import FavoriteWithListingRead
@@ -22,9 +25,11 @@ def _favorite_with_listing(
     *,
     actor: User,
     favorited_listing_ids: set[int] | None = None,
+    promoted_listing_ids: set[int] | None = None,
 ) -> FavoriteWithListingRead:
     lid = fav.listing_id
     fav_ids = favorited_listing_ids if favorited_listing_ids is not None else {lid}
+    promo_ids = promoted_listing_ids if promoted_listing_ids is not None else set()
     listing = fav.listing
     return FavoriteWithListingRead(
         id=fav.id,
@@ -33,7 +38,9 @@ def _favorite_with_listing(
         created_at=fav.created_at,
         updated_at=fav.updated_at,
         listing_is_available=listing_is_available_for_buyer(listing),
-        listing=listing_to_public_read(listing, actor=actor, favorited_listing_ids=fav_ids),
+        listing=listing_to_public_read(
+            listing, actor=actor, favorited_listing_ids=fav_ids, promoted_listing_ids=promo_ids
+        ),
     )
 
 
@@ -47,7 +54,10 @@ def add_favorite(
     fav, created = FavoriteService(db).add_favorite(actor=current_user, listing_id=listing_id)
     loaded = FavoriteService(db).get_favorite(favorite_id=fav.id)
     response.status_code = status.HTTP_201_CREATED if created else status.HTTP_200_OK
-    return _favorite_with_listing(loaded, actor=current_user)
+    promo_ids = PromotionRepository(db).listing_ids_with_active_promotion(
+        [loaded.listing_id], at=datetime.now(timezone.utc)
+    )
+    return _favorite_with_listing(loaded, actor=current_user, promoted_listing_ids=promo_ids)
 
 
 @router.get(
@@ -69,8 +79,14 @@ def list_favorite_listings_feed(
     total_pages = (total + page_size - 1) // page_size if page_size else 0
     lids = [f.listing_id for f in items]
     fav_set = set(lids)
+    promo_ids = PromotionRepository(db).listing_ids_with_active_promotion(
+        lids, at=datetime.now(timezone.utc)
+    )
     serialized = [
-        listing_to_public_read(f.listing, actor=current_user, favorited_listing_ids=fav_set) for f in items
+        listing_to_public_read(
+            f.listing, actor=current_user, favorited_listing_ids=fav_set, promoted_listing_ids=promo_ids
+        )
+        for f in items
     ]
     return Page(
         items=serialized,
@@ -98,6 +114,14 @@ def list_favorites(
     items, total = FavoriteService(db).list_favorites(actor=current_user, page=page, page_size=page_size)
     total_pages = (total + page_size - 1) // page_size if page_size else 0
     lid_set = {f.listing_id for f in items}
-    wrapped = [_favorite_with_listing(f, actor=current_user, favorited_listing_ids=lid_set) for f in items]
+    promo_ids = PromotionRepository(db).listing_ids_with_active_promotion(
+        list(lid_set), at=datetime.now(timezone.utc)
+    )
+    wrapped = [
+        _favorite_with_listing(
+            f, actor=current_user, favorited_listing_ids=lid_set, promoted_listing_ids=promo_ids
+        )
+        for f in items
+    ]
     return Page(items=wrapped, meta=PageMeta(page=page, page_size=page_size, total_items=total, total_pages=total_pages))
 

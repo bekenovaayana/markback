@@ -21,6 +21,7 @@ from app.api import (
     reports,
     uploads,
     users,
+    wallet,
 )
 
 
@@ -38,6 +39,7 @@ api_router.include_router(messages.router)
 api_router.include_router(chats.router)
 api_router.include_router(notifications.router)
 api_router.include_router(payments.router)
+api_router.include_router(wallet.router)
 api_router.include_router(promotions.router)
 api_router.include_router(meta.router)
 api_router.include_router(uploads.router)

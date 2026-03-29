@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+from datetime import datetime, timezone
 from decimal import Decimal
 from enum import Enum
 
@@ -13,7 +14,9 @@ from app.db.session import get_db
 from app.models.listing import ListingStatus
 from app.models.user import User
 from app.repositories.favorite_repository import FavoriteRepository
+from app.repositories.promotion_repository import PromotionRepository
 from app.schemas.common import Page, PageMeta
+from app.schemas.listing_stats import ListingOwnerStatsRead
 from app.schemas.listing import (
     ListingDraftCreate,
     ListingImageReorderRequest,
@@ -26,6 +29,7 @@ from app.schemas.listing import (
 from app.schemas.user import DetailMessage
 from app.services.listing_serializers import listing_to_public_read, listing_to_with_owner_read
 from app.services.listing_service import ListingService
+from app.services.wallet_service import PROMOTE_COST_SOM, PROMOTE_DURATION_DAYS, WalletService
 
 _log = logging.getLogger(__name__)
 
@@ -127,12 +131,23 @@ def _safe_bool_query(raw: str | None, *, default: bool = False) -> bool:
     return str(raw).strip().lower() in ("1", "true", "yes", "on")
 
 
+def _active_promoted_listing_ids(db: Session, listing_ids: list[int]) -> set[int]:
+    if not listing_ids:
+        return set()
+    return PromotionRepository(db).listing_ids_with_active_promotion(
+        listing_ids, at=datetime.now(timezone.utc)
+    )
+
+
 def _as_owner_read(db: Session, listing_id: int, actor: User) -> ListingWithOwnerRead:
     raw = ListingService(db).get_listing(listing_id=listing_id, with_owner=True)
     fav_ids = FavoriteRepository(db).listing_ids_favorited_by_user(
         user_id=actor.id, listing_ids=[listing_id]
     )
-    return listing_to_with_owner_read(raw, actor=actor, favorited_listing_ids=fav_ids)
+    promo_ids = _active_promoted_listing_ids(db, [listing_id])
+    return listing_to_with_owner_read(
+        raw, actor=actor, favorited_listing_ids=fav_ids, promoted_listing_ids=promo_ids
+    )
 
 router = APIRouter(
     prefix="/listings",
@@ -238,7 +253,13 @@ def list_listings(
         if current_user
         else set()
     )
-    serialized = [listing_to_public_read(li, actor=current_user, favorited_listing_ids=fav_ids) for li in items]
+    promo_ids = _active_promoted_listing_ids(db, ids)
+    serialized = [
+        listing_to_public_read(
+            li, actor=current_user, favorited_listing_ids=fav_ids, promoted_listing_ids=promo_ids
+        )
+        for li in items
+    ]
     return Page(
         items=serialized,
         meta=PageMeta(page=page_i, page_size=page_size_i, total_items=total, total_pages=total_pages),
@@ -299,8 +320,12 @@ def list_my_listings(
     fav_ids = FavoriteRepository(db).listing_ids_favorited_by_user(
         user_id=current_user.id, listing_ids=lid_batch
     )
+    promo_ids = _active_promoted_listing_ids(db, lid_batch)
     mine = [
-        listing_to_with_owner_read(li, actor=current_user, favorited_listing_ids=fav_ids) for li in items
+        listing_to_with_owner_read(
+            li, actor=current_user, favorited_listing_ids=fav_ids, promoted_listing_ids=promo_ids
+        )
+        for li in items
     ]
     return Page(items=mine, meta=PageMeta(page=page, page_size=page_size, total_items=total, total_pages=total_pages))
 
@@ -373,9 +398,12 @@ def publish_listing(
     fav_ids = FavoriteRepository(db).listing_ids_favorited_by_user(
         user_id=current_user.id, listing_ids=[reloaded.id]
     )
+    promo_ids = _active_promoted_listing_ids(db, [reloaded.id])
     return PublishListingResponse(
         detail="Listing published successfully",
-        listing=listing_to_with_owner_read(reloaded, actor=current_user, favorited_listing_ids=fav_ids),
+        listing=listing_to_with_owner_read(
+            reloaded, actor=current_user, favorited_listing_ids=fav_ids, promoted_listing_ids=promo_ids
+        ),
     )
 
 
@@ -390,9 +418,12 @@ def unpublish_listing(
     fav_ids = FavoriteRepository(db).listing_ids_favorited_by_user(
         user_id=current_user.id, listing_ids=[reloaded.id]
     )
+    promo_ids = _active_promoted_listing_ids(db, [reloaded.id])
     return PublishListingResponse(
         detail="Listing unpublished successfully",
-        listing=listing_to_with_owner_read(reloaded, actor=current_user, favorited_listing_ids=fav_ids),
+        listing=listing_to_with_owner_read(
+            reloaded, actor=current_user, favorited_listing_ids=fav_ids, promoted_listing_ids=promo_ids
+        ),
     )
 
 
@@ -417,7 +448,10 @@ def preview_listing(
         if current_user
         else set()
     )
-    return listing_to_with_owner_read(raw, actor=current_user, favorited_listing_ids=fav_ids)
+    promo_ids = _active_promoted_listing_ids(db, [raw.id])
+    return listing_to_with_owner_read(
+        raw, actor=current_user, favorited_listing_ids=fav_ids, promoted_listing_ids=promo_ids
+    )
 
 
 @router.post(
@@ -440,6 +474,46 @@ def record_listing_contact_intent(
     return DetailMessage(detail=detail)
 
 
+@router.get(
+    "/{listing_id}/stats",
+    response_model=ListingOwnerStatsRead,
+    summary="Listing stats (owner only)",
+    description="Views, favorites, and contact-intent counts for the authenticated owner.",
+)
+def get_listing_stats(
+    listing_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> ListingOwnerStatsRead:
+    data = ListingService(db).get_listing_owner_stats(listing_id=listing_id, actor=current_user)
+    return ListingOwnerStatsRead(**data)
+
+
+@router.post(
+    "/{listing_id}/promote",
+    response_model=ListingWithOwnerRead,
+    summary="Promote listing from wallet",
+    description=(
+        f"Deducts **{PROMOTE_COST_SOM} som** from the owner's wallet, creates an active promotion for "
+        f"**{PROMOTE_DURATION_DAYS} days**, and sets the listing boosted. Requires sufficient balance."
+    ),
+    responses={
+        200: {"description": "Listing promoted"},
+        402: {"description": "Insufficient wallet balance"},
+        403: {"description": "Not the listing owner"},
+        404: {"description": "Listing not found"},
+        409: {"description": "Listing not active"},
+    },
+)
+def promote_listing_from_wallet(
+    listing_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> ListingWithOwnerRead:
+    WalletService(db).promote_listing(actor=current_user, listing_id=listing_id)
+    return _as_owner_read(db, listing_id, current_user)
+
+
 @router.get("/{listing_id}", response_model=ListingPublicRead)
 def get_listing(
     listing_id: int,
@@ -452,7 +526,10 @@ def get_listing(
         fav_ids = {raw.id} if is_fav else set()
     else:
         fav_ids = set()
-    return listing_to_public_read(raw, actor=current_user, favorited_listing_ids=fav_ids)
+    promo_ids = _active_promoted_listing_ids(db, [raw.id])
+    return listing_to_public_read(
+        raw, actor=current_user, favorited_listing_ids=fav_ids, promoted_listing_ids=promo_ids
+    )
 
 
 @router.put(

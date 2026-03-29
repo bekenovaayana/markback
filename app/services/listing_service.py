@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
 from fastapi import HTTPException, UploadFile, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.models.listing_contact_intent import ListingContactIntent
@@ -409,6 +409,20 @@ class ListingService:
         )
         self.db.commit()
         return "Contact request recorded"
+
+    def get_listing_owner_stats(self, *, listing_id: int, actor: User) -> dict[str, int]:
+        listing = self.listings.get_by_id(listing_id)
+        if not listing or listing.deleted_at is not None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Listing not found")
+        if listing.owner_id != actor.id:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not allowed")
+        stmt = select(func.count()).select_from(ListingContactIntent).where(ListingContactIntent.listing_id == listing_id)
+        contacts_count = int(self.db.execute(stmt).scalar_one())
+        return {
+            "views_count": listing.view_count or 0,
+            "favorites_count": listing.favorites_count or 0,
+            "contacts_count": contacts_count,
+        }
 
     def soft_delete_listing(self, *, listing_id: int, actor: User) -> Listing:
         listing = self.listings.get_by_id(listing_id)

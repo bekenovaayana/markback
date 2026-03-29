@@ -49,11 +49,13 @@ def listing_to_public_read(
     *,
     actor: User | None,
     favorited_listing_ids: set[int] | None = None,
+    promoted_listing_ids: set[int] | None = None,
 ) -> ListingPublicRead:
     imgs = [ListingImageRead.model_validate(img, from_attributes=True) for img in (listing.images or [])]
     urls = _image_urls(listing)
     is_owner = bool(actor and actor.id == listing.owner_id)
     fav_ids = favorited_listing_ids or set()
+    promo_ids = promoted_listing_ids if promoted_listing_ids is not None else set()
     is_favorite = bool(actor and listing.id in fav_ids)
     in_fav_set = listing.id in fav_ids
     logger.debug(
@@ -74,6 +76,7 @@ def listing_to_public_read(
         longitude=listing.longitude,
         status=listing.status,
         is_boosted=listing.is_boosted,
+        is_promoted=listing.id in promo_ids,
         view_count=listing.view_count or 0,
         favorites_count=listing.favorites_count or 0,
         created_at=listing.created_at,
@@ -93,11 +96,13 @@ def listing_to_with_owner_read(
     *,
     actor: User | None,
     favorited_listing_ids: set[int] | None = None,
+    promoted_listing_ids: set[int] | None = None,
 ) -> ListingWithOwnerRead:
     imgs = [ListingImageRead.model_validate(img, from_attributes=True) for img in (listing.images or [])]
     urls = _image_urls(listing)
     is_owner = bool(actor and actor.id == listing.owner_id)
     fav_ids = favorited_listing_ids or set()
+    promo_ids = promoted_listing_ids if promoted_listing_ids is not None else set()
     is_favorite = bool(actor and listing.id in fav_ids)
     in_fav_set = listing.id in fav_ids
     logger.debug(
@@ -121,6 +126,7 @@ def listing_to_with_owner_read(
         longitude=listing.longitude,
         status=listing.status,
         is_boosted=listing.is_boosted,
+        is_promoted=listing.id in promo_ids,
         view_count=listing.view_count or 0,
         favorites_count=listing.favorites_count or 0,
         deleted_at=listing.deleted_at,

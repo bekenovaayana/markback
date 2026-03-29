@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from sqlalchemy import select
+from datetime import datetime
+
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.models.promotion import Promotion, PromotionStatus
@@ -47,5 +49,34 @@ class PromotionRepository(BaseRepository[Promotion]):
 
     def delete(self, promotion: Promotion) -> None:
         self.db.delete(promotion)
+        self.db.flush()
+
+    def listing_ids_with_active_promotion(self, listing_ids: list[int], *, at: datetime) -> set[int]:
+        if not listing_ids:
+            return set()
+        stmt = (
+            select(Promotion.listing_id)
+            .where(
+                Promotion.listing_id.in_(listing_ids),
+                Promotion.status == PromotionStatus.ACTIVE,
+                Promotion.ends_at > at,
+            )
+            .distinct()
+        )
+        return set(self.db.execute(stmt).scalars().all())
+
+    def cancel_active_for_listing(self, listing_id: int, *, reason: str | None = None) -> None:
+        stmt = (
+            update(Promotion)
+            .where(
+                Promotion.listing_id == listing_id,
+                Promotion.status == PromotionStatus.ACTIVE,
+            )
+            .values(
+                status=PromotionStatus.CANCELLED,
+                deactivated_reason=reason or "replaced",
+            )
+        )
+        self.db.execute(stmt)
         self.db.flush()
 

@@ -14,10 +14,44 @@ from app.schemas.promotion import (
     PromotionOptionsResponse,
     PromotionRead,
 )
+from app.schemas.wallet_promotion import WalletPromotionCreatedRead, WalletPromotionPurchaseBody
 from app.services.promotion_service import PromotionService
+from app.services.wallet_service import WalletService
 
 
 router = APIRouter(prefix="/promotions", tags=["promotions"])
+
+
+@router.post(
+    "",
+    response_model=WalletPromotionCreatedRead,
+    status_code=status.HTTP_201_CREATED,
+    summary="Buy promotion from wallet",
+    description=(
+        "Debit wallet balance and activate a **wallet promotion** on your listing. "
+        "Price = daily rate × **days** (boost/top/vip). **400** if balance is insufficient. "
+        "Distinct from **POST /promotions/checkout** (PSP / pending payment flow)."
+    ),
+    responses={
+        201: {"description": "Promotion created"},
+        400: {"description": "Insufficient wallet balance"},
+        403: {"description": "Not the listing owner"},
+        404: {"description": "Listing not found"},
+        409: {"description": "Listing not active"},
+    },
+)
+def purchase_promotion_from_wallet(
+    payload: WalletPromotionPurchaseBody,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> WalletPromotionCreatedRead:
+    row, _listing = WalletService(db).purchase_promotion(
+        actor=current_user,
+        listing_id=payload.listing_id,
+        promo_type=payload.promo_type,
+        days=payload.days,
+    )
+    return WalletPromotionCreatedRead(id=row.id, type=row.promo_type.value, expires_at=row.expires_at)
 
 
 @router.get("/options", response_model=PromotionOptionsResponse)

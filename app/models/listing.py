@@ -76,6 +76,7 @@ class Listing(Base, TimestampMixin):
     conversations = relationship("Conversation", back_populates="listing")
     payments = relationship("Payment", back_populates="listing")
     promotions = relationship("Promotion", back_populates="listing")
+    wallet_promotions = relationship("WalletPromotion", back_populates="listing")
 
 
 Index("ix_listings_public_feed", Listing.status, Listing.deleted_at, Listing.is_boosted, Listing.created_at)

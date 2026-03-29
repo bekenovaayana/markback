@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from app.models.listing import ListingStatus
 from app.models.user import UserStatus
 from app.repositories.listing_repository import ListingRepository
+from app.repositories.user_block_repository import UserBlockRepository
 from app.core.security import hash_password, verify_password
 from app.models.user import User
 from app.repositories.user_repository import UserRepository
@@ -19,6 +20,7 @@ class UserService:
         self.db = db
         self.users = UserRepository(db)
         self.listings = ListingRepository(db)
+        self.blocks = UserBlockRepository(db)
 
     def update_me(self, *, actor: User, data: dict) -> User:
         def field_error(field: str, message: str) -> HTTPException:
@@ -142,6 +144,21 @@ class UserService:
             page_size=page_size,
             with_owner=True,
         )
+
+    def block_user(self, *, actor: User, blocked_user_id: int) -> None:
+        if blocked_user_id == actor.id:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Cannot block yourself")
+        if self.users.get_by_id(blocked_user_id) is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+        if self.blocks.get_direct_block(blocker_user_id=actor.id, blocked_user_id=blocked_user_id) is not None:
+            return
+        try:
+            self.blocks.block(blocker_user_id=actor.id, blocked_user_id=blocked_user_id)
+            self.db.commit()
+        except IntegrityError:
+            self.db.rollback()
+            if self.blocks.get_direct_block(blocker_user_id=actor.id, blocked_user_id=blocked_user_id) is None:
+                raise
 
     def soft_delete_me(self, *, actor: User) -> None:
         if actor.status == UserStatus.DELETED:

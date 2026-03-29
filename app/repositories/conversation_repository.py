@@ -1,10 +1,11 @@
 from __future__ import annotations
 
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, exists, or_, select
 from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.models.conversation import Conversation
 from app.models.listing import Listing
+from app.models.user_block import UserBlock
 from app.repositories.base import BaseRepository
 
 
@@ -55,10 +56,41 @@ class ConversationRepository(BaseRepository[Conversation]):
         page_size: int = 20,
         user_id: int | None = None,
         with_participants: bool = False,
+        hide_blocked_peers_for_user_id: int | None = None,
     ) -> tuple[list[Conversation], int]:
         stmt = select(Conversation).order_by(Conversation.updated_at.desc(), Conversation.id.desc())
         if user_id is not None:
             stmt = stmt.where(or_(Conversation.participant_a_id == user_id, Conversation.participant_b_id == user_id))
+        if hide_blocked_peers_for_user_id is not None:
+            uid = hide_blocked_peers_for_user_id
+            stmt = stmt.where(
+                ~exists(
+                    select(UserBlock.id).where(
+                        or_(
+                            and_(
+                                UserBlock.blocker_user_id == uid,
+                                UserBlock.blocked_user_id == Conversation.participant_b_id,
+                                Conversation.participant_a_id == uid,
+                            ),
+                            and_(
+                                UserBlock.blocker_user_id == uid,
+                                UserBlock.blocked_user_id == Conversation.participant_a_id,
+                                Conversation.participant_b_id == uid,
+                            ),
+                            and_(
+                                UserBlock.blocker_user_id == Conversation.participant_b_id,
+                                UserBlock.blocked_user_id == uid,
+                                Conversation.participant_a_id == uid,
+                            ),
+                            and_(
+                                UserBlock.blocker_user_id == Conversation.participant_a_id,
+                                UserBlock.blocked_user_id == uid,
+                                Conversation.participant_b_id == uid,
+                            ),
+                        )
+                    )
+                )
+            )
         if with_participants:
             stmt = stmt.options(
                 joinedload(Conversation.participant_a),

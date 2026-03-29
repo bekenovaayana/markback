@@ -30,7 +30,8 @@ def send_message(
         attachments=[a.model_dump() for a in payload.attachments] if payload.attachments else [],
     )
     msg = MessageService(db).messages.get_by_id(msg.id, with_sender=True)
-    return msg
+    assert msg is not None
+    return message_to_with_sender_read(msg, viewer_user_id=current_user.id)
 
 
 @router.get("/{conversation_id}", response_model=Page[MessageWithSenderRead])

@@ -10,6 +10,7 @@ from app.models.message_attachment import MessageAttachment
 from app.models.user import User
 from app.repositories.conversation_repository import ConversationRepository
 from app.repositories.message_repository import MessageRepository
+from app.repositories.user_block_repository import UserBlockRepository
 from app.services.notification_service import NotificationService
 
 
@@ -18,6 +19,7 @@ class MessageService:
         self.db = db
         self.conversations = ConversationRepository(db)
         self.messages = MessageRepository(db)
+        self.blocks = UserBlockRepository(db)
 
     def send_message(
         self,
@@ -37,6 +39,13 @@ class MessageService:
 
         if convo.participant_a_id == convo.participant_b_id:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid conversation")
+
+        other_id = convo.participant_b_id if actor.id == convo.participant_a_id else convo.participant_a_id
+        if self.blocks.pair_is_blocked(user_a_id=actor.id, user_b_id=other_id):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Messaging is not available with this user",
+            )
 
         if (not text_body or not text_body.strip()) and not (attachments and len(attachments) > 0):
             raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Message must have text or attachments")
@@ -130,6 +139,13 @@ class MessageService:
         if actor.id not in (convo.participant_a_id, convo.participant_b_id):
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not allowed")
 
+        other_id = convo.participant_b_id if actor.id == convo.participant_a_id else convo.participant_a_id
+        if self.blocks.pair_is_blocked(user_a_id=actor.id, user_b_id=other_id):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Messaging is not available with this user",
+            )
+
         ord_norm = order if order in ("asc", "desc") else "asc"
         return self.messages.list_by_conversation_id(
             conversation_id=conversation_id,
@@ -145,6 +161,12 @@ class MessageService:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found")
         if actor.id not in (convo.participant_a_id, convo.participant_b_id):
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not allowed")
+        other_id = convo.participant_b_id if actor.id == convo.participant_a_id else convo.participant_a_id
+        if self.blocks.pair_is_blocked(user_a_id=actor.id, user_b_id=other_id):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Messaging is not available with this user",
+            )
         updated_count = self.messages.mark_read_for_conversation(conversation_id=conversation_id, actor_id=actor.id)
         self.db.commit()
         return updated_count

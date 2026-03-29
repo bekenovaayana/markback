@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from pydantic import AliasChoices, Field
+from pydantic import AliasChoices, Field, computed_field
 
 from app.schemas.common import BaseSchema, TimestampFields
 from app.schemas.listing import ListingRead
@@ -49,6 +49,12 @@ class ConversationWithParticipantsRead(ConversationRead):
     participant_b: UserPublicRead
     peer: UserPublicRead = Field(description="The other participant (use for chat list title / avatar)")
     listing: ListingRead | None = None
+
+    @computed_field
+    @property
+    def peer_user_id(self) -> int:
+        """Explicit id of the other participant (same as ``peer.id``) for simple clients."""
+        return self.peer.id
     last_message_text: str | None = None
     last_message_at: datetime | None = None
     unread_count: int = 0

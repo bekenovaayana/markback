@@ -29,7 +29,7 @@ from app.schemas.listing import (
 from app.schemas.user import DetailMessage
 from app.services.listing_serializers import listing_to_public_read, listing_to_with_owner_read
 from app.services.listing_service import ListingService
-from app.services.wallet_service import PROMOTE_COST_SOM, PROMOTE_DURATION_DAYS, WalletService
+from app.services.wallet_service import WalletService
 
 _log = logging.getLogger(__name__)
 
@@ -131,6 +131,17 @@ def _safe_bool_query(raw: str | None, *, default: bool = False) -> bool:
     return str(raw).strip().lower() in ("1", "true", "yes", "on")
 
 
+def _safe_listing_status_query(raw: str | None, *, default: ListingStatus = ListingStatus.ACTIVE) -> ListingStatus:
+    """For ``GET /listings?user_id=&status=`` — invalid values fall back to default."""
+    s = _strip_query_empty(raw)
+    if s is None:
+        return default
+    try:
+        return ListingStatus(s.lower())
+    except ValueError:
+        return default
+
+
 def _active_promoted_listing_ids(db: Session, listing_ids: list[int]) -> set[int]:
     if not listing_ids:
         return set()
@@ -229,23 +240,49 @@ def list_listings(
 
     facets_flag = _safe_bool_query(include_facets, default=False)
 
-    _log.info("Listings query: sort=%s lat=%s lng=%s page=%s page_size=%s", sort_eff, lat_d, lng_d, page_i, page_size_i)
-
-    items, total, facets = ListingService(db).list_public_active(
-        page=page_i,
-        page_size=page_size_i,
-        q=q_clean,
-        category_id=category_i,
-        city=city_clean,
-        min_price=min_price_d,
-        max_price=max_price_d,
-        sort=sort_eff,
-        viewer_lat=lat_d,
-        viewer_lng=lng_d,
-        actor=current_user,
-        include_facets=facets_flag,
-        with_owner=True,
+    storefront_owner_id = _safe_category_id(
+        qp.get("user_id") or qp.get("userId") or qp.get("owner_id") or qp.get("seller_id")
     )
+    if storefront_owner_id is not None:
+        status_for_store = _safe_listing_status_query(qp.get("status"), default=ListingStatus.ACTIVE)
+        sort_store = sort_eff
+        if sort_store in ("distance", "relevance", "recommended"):
+            sort_store = "newest"
+        _log.info(
+            "Listings storefront owner_id=%s status=%s sort=%s page=%s page_size=%s",
+            storefront_owner_id,
+            status_for_store.value,
+            sort_store,
+            page_i,
+            page_size_i,
+        )
+        items, total = ListingService(db).list_public_by_owner_storefront(
+            owner_id=storefront_owner_id,
+            listing_status=status_for_store,
+            page=page_i,
+            page_size=page_size_i,
+            sort=sort_store,
+            category_id=category_i,
+        )
+        facets = None
+    else:
+        _log.info("Listings query: sort=%s lat=%s lng=%s page=%s page_size=%s", sort_eff, lat_d, lng_d, page_i, page_size_i)
+
+        items, total, facets = ListingService(db).list_public_active(
+            page=page_i,
+            page_size=page_size_i,
+            q=q_clean,
+            category_id=category_i,
+            city=city_clean,
+            min_price=min_price_d,
+            max_price=max_price_d,
+            sort=sort_eff,
+            viewer_lat=lat_d,
+            viewer_lng=lng_d,
+            actor=current_user,
+            include_facets=facets_flag,
+            with_owner=True,
+        )
     total_pages = (total + page_size_i - 1) // page_size_i if page_size_i else 0
     ids = [li.id for li in items]
     fav_ids = (
@@ -492,14 +529,14 @@ def get_listing_stats(
 @router.post(
     "/{listing_id}/promote",
     response_model=ListingWithOwnerRead,
-    summary="Promote listing from wallet",
+    summary="Promote listing from wallet (shortcut)",
     description=(
-        f"Deducts **{PROMOTE_COST_SOM} som** from the owner's wallet, creates an active promotion for "
-        f"**{PROMOTE_DURATION_DAYS} days**, and sets the listing boosted. Requires sufficient balance."
+        "Shortcut for **POST /promotions** with **type=boost** and **days=7**. Debits wallet at the current "
+        "daily **boost** rate × 7. **400** if insufficient balance."
     ),
     responses={
         200: {"description": "Listing promoted"},
-        402: {"description": "Insufficient wallet balance"},
+        400: {"description": "Insufficient wallet balance"},
         403: {"description": "Not the listing owner"},
         404: {"description": "Listing not found"},
         409: {"description": "Listing not active"},

@@ -76,6 +76,7 @@ class User(Base, TimestampMixin):
     reports_reviewed = relationship("Report", foreign_keys="Report.reviewed_by_admin_id", back_populates="reviewed_by_admin")
     admin_audit_logs = relationship("AdminAuditLog", foreign_keys="AdminAuditLog.admin_user_id", back_populates="admin_user")
     wallet = relationship("Wallet", back_populates="user", uselist=False)
+    wallet_promotions = relationship("WalletPromotion", back_populates="user")
 
     @property
     def profile_completed(self) -> bool:

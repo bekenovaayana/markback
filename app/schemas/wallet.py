@@ -1,14 +1,25 @@
 from __future__ import annotations
 
-from pydantic import Field
+from decimal import Decimal
+
+from pydantic import Field, field_serializer
 
 from app.schemas.common import BaseSchema
 
 
 class WalletRead(BaseSchema):
-    user_id: int
-    balance: int
+    balance: Decimal
+    currency: str = "KGS"
+
+    @field_serializer("balance", when_used="json")
+    def serialize_balance(self, value: Decimal) -> int | float:
+        if value == value.to_integral_value():
+            return int(value)
+        return float(value)
 
 
 class WalletTopUpBody(BaseSchema):
-    amount: int = Field(gt=0, le=10_000_000, description="Amount in som to add to wallet balance")
+    amount: Decimal = Field(
+        gt=Decimal("0"),
+        description="Amount in KGS to credit (mock top-up; no PSP)",
+    )

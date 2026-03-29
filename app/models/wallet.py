@@ -1,17 +1,24 @@
 from __future__ import annotations
 
 import enum
+from datetime import datetime
+from decimal import Decimal
 
-from sqlalchemy import Enum, ForeignKey, Index, Integer
+from sqlalchemy import DateTime, Enum, ForeignKey, Index, Numeric, String, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
 from app.models.mixins import TimestampMixin
 
 
-class WalletTransactionKind(str, enum.Enum):
+class WalletLedgerType(str, enum.Enum):
+    CREDIT = "credit"
+    DEBIT = "debit"
+
+
+class WalletLedgerReason(str, enum.Enum):
     TOP_UP = "top_up"
-    SPEND = "spend"
+    PROMOTION = "promotion"
 
 
 class Wallet(Base, TimestampMixin):
@@ -19,34 +26,42 @@ class Wallet(Base, TimestampMixin):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, unique=True, index=True)
-    balance: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    balance: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False, server_default="0")
+    currency: Mapped[str] = mapped_column(String(3), nullable=False, server_default="KGS")
 
     user = relationship("User", back_populates="wallet")
-    transactions = relationship("WalletTransaction", back_populates="wallet")
+    ledger_entries = relationship("WalletLedgerEntry", back_populates="wallet")
 
 
-class WalletTransaction(Base, TimestampMixin):
-    __tablename__ = "wallet_transactions"
+class WalletLedgerEntry(Base):
+    """Append-only ledger: every balance change must have exactly one row."""
+
+    __tablename__ = "wallet_ledger_entries"
 
     id: Mapped[int] = mapped_column(primary_key=True)
     wallet_id: Mapped[int] = mapped_column(ForeignKey("wallets.id", ondelete="CASCADE"), nullable=False, index=True)
-    kind: Mapped[WalletTransactionKind] = mapped_column(
+    amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    tx_type: Mapped[WalletLedgerType] = mapped_column(
         Enum(
-            WalletTransactionKind,
-            name="wallet_transaction_kind",
+            WalletLedgerType,
+            name="wallet_ledger_type",
             values_callable=lambda x: [e.value for e in x],
         ),
         nullable=False,
         index=True,
     )
-    amount: Mapped[int] = mapped_column(Integer, nullable=False)
-    balance_after: Mapped[int] = mapped_column(Integer, nullable=False)
-    listing_id: Mapped[int | None] = mapped_column(ForeignKey("listings.id", ondelete="SET NULL"), nullable=True, index=True)
-    payment_id: Mapped[int | None] = mapped_column(ForeignKey("payments.id", ondelete="SET NULL"), nullable=True, index=True)
+    reason: Mapped[WalletLedgerReason] = mapped_column(
+        Enum(
+            WalletLedgerReason,
+            name="wallet_ledger_reason",
+            values_callable=lambda x: [e.value for e in x],
+        ),
+        nullable=False,
+        index=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
-    wallet = relationship("Wallet", back_populates="transactions")
-    listing = relationship("Listing")
-    payment = relationship("Payment")
+    wallet = relationship("Wallet", back_populates="ledger_entries")
 
 
-Index("ix_wallet_transactions_wallet_created", WalletTransaction.wallet_id, WalletTransaction.created_at)
+Index("ix_wallet_ledger_wallet_created", WalletLedgerEntry.wallet_id, WalletLedgerEntry.created_at)

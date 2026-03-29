@@ -52,8 +52,11 @@ class PromotionRepository(BaseRepository[Promotion]):
         self.db.flush()
 
     def listing_ids_with_active_promotion(self, listing_ids: list[int], *, at: datetime) -> set[int]:
+        """Legacy checkout promotions plus wallet-funded ``WalletPromotion`` rows."""
         if not listing_ids:
             return set()
+        from app.repositories.wallet_promotion_repository import WalletPromotionRepository
+
         stmt = (
             select(Promotion.listing_id)
             .where(
@@ -63,7 +66,9 @@ class PromotionRepository(BaseRepository[Promotion]):
             )
             .distinct()
         )
-        return set(self.db.execute(stmt).scalars().all())
+        legacy = set(self.db.execute(stmt).scalars().all())
+        wallet_ids = WalletPromotionRepository(self.db).listing_ids_with_active_promotion(listing_ids, at=at)
+        return legacy | wallet_ids
 
     def cancel_active_for_listing(self, listing_id: int, *, reason: str | None = None) -> None:
         stmt = (

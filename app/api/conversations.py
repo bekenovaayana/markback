@@ -80,6 +80,25 @@ def get_conversation_by_listing(
     return _load_conversation_for_response(db, conversation_id=raw.id, actor=current_user)
 
 
+@router.delete(
+    "/{conversation_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Delete chat for me (removes thread)",
+    description=(
+        "Deletes the conversation and all messages for **both** participants. "
+        "Only members of the conversation may delete (otherwise **403**)."
+    ),
+    responses={403: {"description": "Not a participant"}, 404: {"description": "Conversation not found"}},
+)
+def delete_conversation(
+    conversation_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> None:
+    ConversationService(db).delete_conversation(actor=current_user, conversation_id=conversation_id)
+    return None
+
+
 @router.get("", response_model=Page[ConversationWithParticipantsRead])
 def list_conversations(
     db: Session = Depends(get_db),

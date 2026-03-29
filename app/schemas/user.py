@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 import re
 
-from pydantic import EmailStr, Field, field_serializer, field_validator
+from pydantic import EmailStr, Field, computed_field, field_serializer, field_validator
 
 from app.core.urlhelpers import public_asset_url
 from app.models.user import UserStatus, UserTheme
@@ -172,6 +172,12 @@ class UserPublicRead(BaseSchema, TimestampFields):
     active_listings_count: int = 0
     profile_completed: bool = False
     trust_score: int = Field(default=0, ge=0, le=100)
+
+    @computed_field
+    @property
+    def name(self) -> str:
+        """Alias for mobile clients expecting ``name`` instead of ``full_name``."""
+        return self.full_name
 
     @field_serializer("avatar_url", when_used="json")
     def _serialize_public_avatar_url_json(self, value: str | None) -> str | None:

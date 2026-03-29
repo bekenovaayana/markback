@@ -7,11 +7,13 @@ import time
 
 from fastapi.testclient import TestClient
 from PIL import Image
+from sqlalchemy import select
 
 from app.db.session import SessionLocal
 from app.main import app
 from app.models.category import Category
 from app.models.listing_contact_intent import ListingContactIntent
+from app.models.wallet import Wallet
 
 client = TestClient(app)
 
@@ -102,19 +104,44 @@ def test_wallet_top_up_and_get() -> None:
     assert g2.json()["balance"] == 250
 
 
+def test_wallet_get_recreates_when_row_missing_not_404() -> None:
+    """GET must auto-create wallet; never 404 for absence of a row."""
+    tok = _register("Wallet Recreate", "walletrecreate")
+    me = client.get("/users/me", headers={"Authorization": f"Bearer {tok}"})
+    assert me.status_code == 200
+    user_id = int(me.json()["id"])
+    assert client.get("/wallet", headers={"Authorization": f"Bearer {tok}"}).status_code == 200
+    db = SessionLocal()
+    try:
+        row = db.execute(select(Wallet).where(Wallet.user_id == user_id)).scalar_one_or_none()
+        assert row is not None
+        db.delete(row)
+        db.commit()
+    finally:
+        db.close()
+    api = client.get("/api/wallet", headers={"Authorization": f"Bearer {tok}"})
+    assert api.status_code == 200, api.text
+    assert api.json()["balance"] == 0
+    assert api.json().get("currency") == "KGS"
+    again = client.get("/wallet", headers={"Authorization": f"Bearer {tok}"})
+    assert again.status_code == 200
+    assert again.json()["balance"] == 0
+
+
 def test_promote_insufficient_then_success_and_is_promoted() -> None:
     tok = _register("Seller Promo", "sellerpromo")
     lid = _active_listing(tok)
     pr = client.post(f"/listings/{lid}/promote", headers={"Authorization": f"Bearer {tok}"})
-    assert pr.status_code == 402
-    client.post("/wallet/top-up", json={"amount": 100}, headers={"Authorization": f"Bearer {tok}"})
+    assert pr.status_code == 400
+    # boost × 7 days @ 20 KGS/day = 140
+    client.post("/wallet/top-up", json={"amount": 200}, headers={"Authorization": f"Bearer {tok}"})
     pr2 = client.post(f"/listings/{lid}/promote", headers={"Authorization": f"Bearer {tok}"})
     assert pr2.status_code == 200, pr2.text
     body = pr2.json()
     assert body.get("is_promoted") is True
     assert body.get("is_boosted") is True
     w = client.get("/wallet", headers={"Authorization": f"Bearer {tok}"})
-    assert w.json()["balance"] == 0
+    assert w.json()["balance"] == 60
 
 
 def test_listing_stats_owner() -> None:

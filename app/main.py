@@ -12,6 +12,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
 
+from app.api import wallet as wallet_routes
 from app.api.api_router import api_router
 from app.core.config import settings
 from app.core.urlhelpers import bind_request_public_base_url, reset_request_public_base_url
@@ -75,6 +76,8 @@ async def request_validation_exception_handler(request: Request, exc: RequestVal
 
 
 app.include_router(api_router)
+# Alias for clients that use ``/api/wallet`` (same handlers as ``/wallet``).
+app.include_router(wallet_routes.router, prefix="/api")
 app.include_router(admin_router)
 
 

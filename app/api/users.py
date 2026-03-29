@@ -123,6 +123,25 @@ def profile_completeness(
     return UserCompletenessRead(**payload)
 
 
+@router.post(
+    "/{user_id}/block",
+    response_model=DetailMessage,
+    summary="Block another user",
+    description=(
+        "Peer block for chats: neither side can message the other; threads with that peer are hidden "
+        "from **GET /conversations**. Idempotent if already blocked."
+    ),
+    responses={400: {"description": "Cannot block yourself"}, 404: {"description": "User not found"}},
+)
+def block_user(
+    user_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> DetailMessage:
+    UserService(db).block_user(actor=current_user, blocked_user_id=user_id)
+    return DetailMessage(detail="User blocked successfully")
+
+
 @router.get("/{user_id}", response_model=UserPublicRead, summary="Get public user profile")
 def get_public_profile(
     user_id: int,

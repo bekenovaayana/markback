@@ -10,6 +10,7 @@ from app.models.user import User
 from app.repositories.conversation_repository import ConversationRepository
 from app.repositories.listing_repository import ListingRepository
 from app.repositories.message_repository import MessageRepository
+from app.repositories.user_block_repository import UserBlockRepository
 from app.repositories.user_repository import UserRepository
 
 _CHAT_ALLOWED_STATUSES = frozenset({ListingStatus.ACTIVE, ListingStatus.SOLD})
@@ -22,6 +23,7 @@ class ConversationService:
         self.messages = MessageRepository(db)
         self.users = UserRepository(db)
         self.listings = ListingRepository(db)
+        self.blocks = UserBlockRepository(db)
 
     @staticmethod
     def attach_peer(conversation: Conversation, *, actor: User) -> None:
@@ -29,6 +31,13 @@ class ConversationService:
             setattr(conversation, "peer", conversation.participant_b)
         else:
             setattr(conversation, "peer", conversation.participant_a)
+
+    def _ensure_chat_not_blocked(self, *, actor_id: int, other_user_id: int) -> None:
+        if self.blocks.pair_is_blocked(user_a_id=actor_id, user_b_id=other_user_id):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Messaging is not available with this user",
+            )
 
     def _validate_listing_for_chat(self, *, listing: Listing, actor_id: int, other_user_id: int) -> None:
         if listing.deleted_at is not None:
@@ -57,6 +66,7 @@ class ConversationService:
         other = self.users.get_by_id(participant_id)
         if not other:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+        self._ensure_chat_not_blocked(actor_id=actor.id, other_user_id=participant_id)
 
         if listing_id is not None:
             listing = self.listings.get_by_id(listing_id)
@@ -96,6 +106,7 @@ class ConversationService:
             actor_id=actor.id,
             other_user_id=listing.owner_id,
         )
+        self._ensure_chat_not_blocked(actor_id=actor.id, other_user_id=listing.owner_id)
         return self.create_or_get_conversation(
             actor=actor,
             participant_id=listing.owner_id,
@@ -119,7 +130,17 @@ class ConversationService:
         )
         if not existing:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No conversation for this listing yet")
+        self._ensure_chat_not_blocked(actor_id=actor.id, other_user_id=listing.owner_id)
         return existing
+
+    def delete_conversation(self, *, actor: User, conversation_id: int) -> None:
+        convo = self.conversations.get_by_id(conversation_id)
+        if not convo:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found")
+        if actor.id not in (convo.participant_a_id, convo.participant_b_id):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not allowed")
+        self.conversations.delete(convo)
+        self.db.commit()
 
     def list_conversations(
         self,
@@ -130,7 +151,11 @@ class ConversationService:
         with_participants: bool = True,
     ) -> tuple[list[Conversation], int]:
         items, total = self.conversations.list(
-            page=page, page_size=page_size, user_id=actor.id, with_participants=with_participants
+            page=page,
+            page_size=page_size,
+            user_id=actor.id,
+            with_participants=with_participants,
+            hide_blocked_peers_for_user_id=actor.id,
         )
         conversation_ids = [conversation.id for conversation in items]
         last_messages = self.messages.get_last_message_by_conversation_ids(conversation_ids=conversation_ids)

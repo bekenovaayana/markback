@@ -127,6 +127,7 @@ def test_list_conversations_includes_peer_and_last_message() -> None:
     assert any(r["id"] == cid for r in rows)
     row = next(r for r in rows if r["id"] == cid)
     assert row["peer"]["id"] == seller["id"]
+    assert row["peer_user_id"] == seller["id"]
     assert row["last_message_text"] == "Is this still available?"
     assert row.get("listing_currency") is not None
 
@@ -141,6 +142,8 @@ def test_messages_order_desc_page_one_is_newest() -> None:
     for t in ("one", "two", "three"):
         r = client.post("/messages", json={"conversation_id": cid, "text_body": t}, headers=ha)
         assert r.status_code == 201, r.text
+        assert r.json()["is_mine"] is True
+        assert r.json()["sender_id"] == a["id"]
 
     asc = client.get(f"/messages/{cid}", params={"order": "asc", "page_size": 2}, headers=ha)
     desc = client.get(f"/messages/{cid}", params={"order": "desc", "page_size": 2}, headers=ha)

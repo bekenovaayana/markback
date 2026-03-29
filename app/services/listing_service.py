@@ -15,6 +15,7 @@ from app.models.user import User
 from app.repositories.category_repository import CategoryRepository
 from app.repositories.favorite_repository import FavoriteRepository
 from app.repositories.listing_repository import ListingRepository
+from app.repositories.user_repository import UserRepository
 from app.services.notification_service import NotificationService
 from app.services.upload_service import UploadService
 
@@ -28,6 +29,7 @@ class ListingService:
         self.listings = ListingRepository(db)
         self.categories = CategoryRepository(db)
         self.favorites = FavoriteRepository(db)
+        self.users = UserRepository(db)
 
     def create_listing(
         self,
@@ -194,6 +196,29 @@ class ListingService:
                 max_price=max_price,
             )
         return items, total, facets
+
+    def list_public_by_owner_storefront(
+        self,
+        *,
+        owner_id: int,
+        listing_status: ListingStatus,
+        page: int = 1,
+        page_size: int = 20,
+        sort: str = "newest",
+        category_id: int | None = None,
+    ) -> tuple[list[Listing], int]:
+        """Active (or other) listings for a seller — same rows as feed, for ``GET /listings?user_id=``."""
+        if self.users.get_by_id(owner_id) is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+        return self.listings.list_by_owner(
+            owner_id=owner_id,
+            status=listing_status,
+            sort=sort,
+            page=page,
+            page_size=page_size,
+            with_owner=True,
+            category_id=category_id,
+        )
 
     def update_listing(self, *, listing_id: int, actor: User, data: dict) -> Listing:
         listing = self.listings.get_by_id(listing_id)

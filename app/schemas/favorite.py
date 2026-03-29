@@ -22,4 +22,8 @@ class FavoriteRead(BaseSchema, TimestampFields):
 
 class FavoriteWithListingRead(FavoriteRead):
     listing: ListingPublicRead
+    listing_is_available: bool = Field(
+        default=True,
+        description="False if объявление снято или удалено — затемнить карточку (как в Lalafo).",
+    )
 

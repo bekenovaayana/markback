@@ -6,7 +6,7 @@ import logging
 from decimal import Decimal
 
 from app.core.urlhelpers import public_asset_url
-from app.models.listing import Listing
+from app.models.listing import Listing, ListingStatus
 from app.models.user import User
 from app.schemas.category import CategoryRead
 from app.schemas.listing import ListingPublicRead, ListingWithOwnerRead
@@ -18,6 +18,30 @@ logger = logging.getLogger(__name__)
 
 def _image_urls(listing: Listing) -> list[str]:
     return [public_asset_url(img.url) for img in (listing.images or [])]
+
+
+def category_read_for_listing(listing: Listing) -> CategoryRead:
+    """Favorites / feed must not 500 when ``category_id`` is null (draft edge cases, legacy rows)."""
+    if listing.category is not None:
+        return CategoryRead.model_validate(listing.category, from_attributes=True)
+    ts = listing.updated_at or listing.created_at
+    cid = listing.category_id if listing.category_id is not None else 0
+    return CategoryRead(
+        id=cid,
+        name="Другое",
+        slug="other",
+        is_active=True,
+        display_order=0,
+        created_at=ts,
+        updated_at=ts,
+    )
+
+
+def listing_is_available_for_buyer(listing: Listing) -> bool:
+    """Lalafo-style: карточка в избранном кликабельна, если объявление ещё в ленте или продано."""
+    if listing.deleted_at is not None:
+        return False
+    return listing.status in (ListingStatus.ACTIVE, ListingStatus.SOLD)
 
 
 def listing_to_public_read(
@@ -55,7 +79,7 @@ def listing_to_public_read(
         created_at=listing.created_at,
         updated_at=listing.updated_at,
         owner=UserPublicRead.model_validate(listing.owner, from_attributes=True),
-        category=CategoryRead.model_validate(listing.category, from_attributes=True),
+        category=category_read_for_listing(listing),
         images=imgs,
         is_owner=is_owner,
         is_favorite=is_favorite,

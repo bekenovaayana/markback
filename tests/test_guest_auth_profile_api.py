@@ -45,6 +45,7 @@ def test_guest_gets_401_on_protected_endpoints() -> None:
         ("patch", "/users/me"),
         ("post", "/users/me/avatar"),
         ("get", "/favorites"),
+        ("get", "/favorites/listings"),
         ("get", "/conversations"),
         ("get", "/messages/1"),
         ("post", "/promotions/checkout"),

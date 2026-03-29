@@ -9,21 +9,31 @@ from app.models.user import User
 from app.schemas.common import Page, PageMeta
 from app.models.favorite import Favorite
 from app.schemas.favorite import FavoriteWithListingRead
+from app.schemas.listing import ListingPublicRead
 from app.services.favorite_service import FavoriteService
-from app.services.listing_serializers import listing_to_public_read
+from app.services.listing_serializers import listing_is_available_for_buyer, listing_to_public_read
 
 
 router = APIRouter(prefix="/favorites", tags=["favorites"])
 
 
-def _favorite_with_listing(fav: Favorite, *, actor: User) -> FavoriteWithListingRead:
+def _favorite_with_listing(
+    fav: Favorite,
+    *,
+    actor: User,
+    favorited_listing_ids: set[int] | None = None,
+) -> FavoriteWithListingRead:
+    lid = fav.listing_id
+    fav_ids = favorited_listing_ids if favorited_listing_ids is not None else {lid}
+    listing = fav.listing
     return FavoriteWithListingRead(
         id=fav.id,
         user_id=fav.user_id,
-        listing_id=fav.listing_id,
+        listing_id=lid,
         created_at=fav.created_at,
         updated_at=fav.updated_at,
-        listing=listing_to_public_read(fav.listing, actor=actor, favorited_listing_ids={fav.listing_id}),
+        listing_is_available=listing_is_available_for_buyer(listing),
+        listing=listing_to_public_read(listing, actor=actor, favorited_listing_ids=fav_ids),
     )
 
 
@@ -38,6 +48,34 @@ def add_favorite(
     loaded = FavoriteService(db).get_favorite(favorite_id=fav.id)
     response.status_code = status.HTTP_201_CREATED if created else status.HTTP_200_OK
     return _favorite_with_listing(loaded, actor=current_user)
+
+
+@router.get(
+    "/listings",
+    response_model=Page[ListingPublicRead],
+    summary="Избранное как лента объявлений",
+    description=(
+        "Тот же JSON, что элементы **GET /listings** (`ListingPublicRead`): можно переиспользовать карточку ленты / Lalafo-style сетку. "
+        "Порядок — по дате добавления в избранное (новые сверху). У каждого элемента **is_favorite: true**."
+    ),
+)
+def list_favorite_listings_feed(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+) -> Page[ListingPublicRead]:
+    items, total = FavoriteService(db).list_favorites(actor=current_user, page=page, page_size=page_size)
+    total_pages = (total + page_size - 1) // page_size if page_size else 0
+    lids = [f.listing_id for f in items]
+    fav_set = set(lids)
+    serialized = [
+        listing_to_public_read(f.listing, actor=current_user, favorited_listing_ids=fav_set) for f in items
+    ]
+    return Page(
+        items=serialized,
+        meta=PageMeta(page=page, page_size=page_size, total_items=total, total_pages=total_pages),
+    )
 
 
 @router.delete("/{listing_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -59,6 +97,7 @@ def list_favorites(
 ) -> Page[FavoriteWithListingRead]:
     items, total = FavoriteService(db).list_favorites(actor=current_user, page=page, page_size=page_size)
     total_pages = (total + page_size - 1) // page_size if page_size else 0
-    wrapped = [_favorite_with_listing(f, actor=current_user) for f in items]
+    lid_set = {f.listing_id for f in items}
+    wrapped = [_favorite_with_listing(f, actor=current_user, favorited_listing_ids=lid_set) for f in items]
     return Page(items=wrapped, meta=PageMeta(page=page, page_size=page_size, total_items=total, total_pages=total_pages))
 

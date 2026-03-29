@@ -18,6 +18,8 @@ final apiAccessTokenProvider = Provider<String?>((ref) {
 
 final dioProvider = Provider<Dio>((ref) {
   final base = ref.watch(apiBaseUrlProvider);
+  // ignore: avoid_print
+  print("BASE URL: $base");
   final token = ref.watch(apiAccessTokenProvider);
 
   final dio = Dio(

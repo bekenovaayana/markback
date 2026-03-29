@@ -201,16 +201,15 @@ def list_listings(
     current_user: User | None = Depends(get_optional_current_user),
     page: str | None = Query(default="1", description="Page number (invalid values default to 1)"),
     page_size: str | None = Query(default="20", description="Page size 1–100 (invalid values clamped)"),
-    q: str | None = Query(default=None, description="Search keyword for title/description", example="acer"),
+    q: str | None = Query(default=None, description="Search keyword for title/description"),
     category_id: str | None = Query(default=None, description="Category id; invalid or empty ignored"),
-    city: str | None = Query(default=None, description="City filter; empty ignored", example="Bishkek"),
+    city: str | None = Query(default=None, description="City filter; empty ignored"),
     min_price: str | None = Query(default=None, description="Min price (alias in query: price_min)"),
     max_price: str | None = Query(default=None, description="Max price (alias in query: price_max)"),
     sort: str | None = Query(
         default="newest",
         description="newest | price_asc | price_desc | recommended | relevance | distance | oldest. "
         "distance without valid lat+lng falls back to newest.",
-        example="newest",
     ),
     lat: str | None = Query(default=None, description="Viewer latitude (string; invalid ignored)"),
     lng: str | None = Query(default=None, description="Viewer longitude (string; invalid ignored)"),

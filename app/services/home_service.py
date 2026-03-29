@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from datetime import datetime, timezone
 
 from sqlalchemy.orm import Session
@@ -11,6 +12,8 @@ from app.schemas.home import HomeRead
 from app.services.category_service import CategoryService
 from app.services.listing_serializers import listing_to_public_read
 from app.services.listing_service import ListingService
+
+logger = logging.getLogger(__name__)
 
 
 class HomeService:
@@ -46,26 +49,48 @@ class HomeService:
             with_owner=True,
         )
         all_ids = list(dict.fromkeys([x.id for x in recommended] + [x.id for x in latest]))
-        fav_ids = (
-            FavoriteRepository(self.db).listing_ids_favorited_by_user(user_id=actor.id, listing_ids=all_ids)
-            if actor
-            else set()
-        )
-        promo_ids = PromotionRepository(self.db).listing_ids_with_active_promotion(
-            all_ids, at=datetime.now(timezone.utc)
-        )
+        fav_ids: set[int] = set()
+        if actor and all_ids:
+            try:
+                fav_ids = FavoriteRepository(self.db).listing_ids_favorited_by_user(
+                    user_id=actor.id, listing_ids=all_ids
+                )
+            except Exception:
+                logger.exception("home.get_home favorites lookup failed user_id=%s", actor.id)
+
+        promo_ids: set[int] = set()
+        if all_ids:
+            try:
+                promo_ids = PromotionRepository(self.db).listing_ids_with_active_promotion(
+                    all_ids, at=datetime.now(timezone.utc)
+                )
+            except Exception:
+                logger.exception("home.get_home promotion lookup failed")
+
+        def _serialize_list(items: list) -> list:
+            out = []
+            for x in items:
+                try:
+                    out.append(
+                        listing_to_public_read(
+                            x,
+                            actor=actor,
+                            favorited_listing_ids=fav_ids,
+                            promoted_listing_ids=promo_ids,
+                        )
+                    )
+                except Exception:
+                    logger.exception("home.get_home skip listing_id=%s", getattr(x, "id", None))
+            return out
+
+        try:
+            cats = self.categories.list_public(limit=categories_limit)
+        except Exception:
+            logger.exception("home.get_home categories failed")
+            cats = []
+
         return HomeRead(
-            categories=self.categories.list_public(limit=categories_limit),
-            recommended=[
-                listing_to_public_read(
-                    x, actor=actor, favorited_listing_ids=fav_ids, promoted_listing_ids=promo_ids
-                )
-                for x in recommended
-            ],
-            latest=[
-                listing_to_public_read(
-                    x, actor=actor, favorited_listing_ids=fav_ids, promoted_listing_ids=promo_ids
-                )
-                for x in latest
-            ],
+            categories=cats,
+            recommended=_serialize_list(recommended),
+            latest=_serialize_list(latest),
         )

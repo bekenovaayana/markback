@@ -16,8 +16,14 @@ from app.schemas.user import UserPublicRead
 logger = logging.getLogger(__name__)
 
 
-def _image_urls(listing: Listing) -> list[str]:
-    return [public_asset_url(img.url) for img in (listing.images or [])]
+def _image_urls_safe(listing: Listing) -> list[str]:
+    out: list[str] = []
+    for img in listing.images or []:
+        try:
+            out.append(public_asset_url(img.url))
+        except Exception:
+            logger.warning("skip bad image url listing_id=%s", listing.id, exc_info=True)
+    return out
 
 
 def category_read_for_listing(listing: Listing) -> CategoryRead:
@@ -51,8 +57,18 @@ def listing_to_public_read(
     favorited_listing_ids: set[int] | None = None,
     promoted_listing_ids: set[int] | None = None,
 ) -> ListingPublicRead:
-    imgs = [ListingImageRead.model_validate(img, from_attributes=True) for img in (listing.images or [])]
-    urls = _image_urls(listing)
+    imgs: list[ListingImageRead] = []
+    for img in listing.images or []:
+        try:
+            imgs.append(ListingImageRead.model_validate(img, from_attributes=True))
+        except Exception:
+            logger.warning(
+                "listing_to_public_read skip bad image listing_id=%s",
+                listing.id,
+                exc_info=True,
+            )
+
+    urls = _image_urls_safe(listing)
     is_owner = bool(actor and actor.id == listing.owner_id)
     fav_ids = favorited_listing_ids or set()
     promo_ids = promoted_listing_ids if promoted_listing_ids is not None else set()
@@ -64,24 +80,44 @@ def listing_to_public_read(
         in_fav_set,
         actor.id if actor else None,
     )
+
+    owner_row = listing.owner
+    if owner_row is None:
+        from datetime import datetime, timezone
+
+        ts = listing.updated_at or listing.created_at or datetime.now(timezone.utc)
+        owner_pub = UserPublicRead(
+            id=listing.owner_id,
+            full_name="",
+            city=None,
+            avatar_url=None,
+            bio=None,
+            created_at=ts,
+            updated_at=ts,
+        )
+    else:
+        owner_pub = UserPublicRead.model_validate(owner_row, from_attributes=True)
+
+    currency = listing.currency if listing.currency is not None and str(listing.currency).strip() else "KGS"
+
     return ListingPublicRead(
         id=listing.id,
         title=listing.title or "",
         description=listing.description or "",
         price=listing.price if listing.price is not None else Decimal(0),
-        currency=listing.currency,
+        currency=currency,
         city=listing.city or "",
         contact_phone=listing.contact_phone or "",
         latitude=listing.latitude,
         longitude=listing.longitude,
         status=listing.status,
-        is_boosted=listing.is_boosted,
+        is_boosted=bool(listing.is_boosted),
         is_promoted=listing.id in promo_ids,
         view_count=listing.view_count or 0,
         favorites_count=listing.favorites_count or 0,
         created_at=listing.created_at,
         updated_at=listing.updated_at,
-        owner=UserPublicRead.model_validate(listing.owner, from_attributes=True),
+        owner=owner_pub,
         category=category_read_for_listing(listing),
         images=imgs,
         is_owner=is_owner,
@@ -98,8 +134,18 @@ def listing_to_with_owner_read(
     favorited_listing_ids: set[int] | None = None,
     promoted_listing_ids: set[int] | None = None,
 ) -> ListingWithOwnerRead:
-    imgs = [ListingImageRead.model_validate(img, from_attributes=True) for img in (listing.images or [])]
-    urls = _image_urls(listing)
+    imgs: list[ListingImageRead] = []
+    for img in listing.images or []:
+        try:
+            imgs.append(ListingImageRead.model_validate(img, from_attributes=True))
+        except Exception:
+            logger.warning(
+                "listing_to_with_owner_read skip bad image listing_id=%s",
+                listing.id,
+                exc_info=True,
+            )
+
+    urls = _image_urls_safe(listing)
     is_owner = bool(actor and actor.id == listing.owner_id)
     fav_ids = favorited_listing_ids or set()
     promo_ids = promoted_listing_ids if promoted_listing_ids is not None else set()
@@ -112,6 +158,26 @@ def listing_to_with_owner_read(
         actor.id if actor else None,
         is_owner,
     )
+
+    owner_row = listing.owner
+    if owner_row is None:
+        from datetime import datetime, timezone
+
+        ts = listing.updated_at or listing.created_at or datetime.now(timezone.utc)
+        owner_pub = UserPublicRead(
+            id=listing.owner_id,
+            full_name="",
+            city=None,
+            avatar_url=None,
+            bio=None,
+            created_at=ts,
+            updated_at=ts,
+        )
+    else:
+        owner_pub = UserPublicRead.model_validate(owner_row, from_attributes=True)
+
+    currency = listing.currency if listing.currency is not None and str(listing.currency).strip() else "KGS"
+
     return ListingWithOwnerRead(
         id=listing.id,
         owner_id=listing.owner_id,
@@ -119,20 +185,20 @@ def listing_to_with_owner_read(
         title=listing.title,
         description=listing.description,
         price=listing.price,
-        currency=listing.currency,
+        currency=currency,
         city=listing.city,
         contact_phone=listing.contact_phone,
         latitude=listing.latitude,
         longitude=listing.longitude,
         status=listing.status,
-        is_boosted=listing.is_boosted,
+        is_boosted=bool(listing.is_boosted),
         is_promoted=listing.id in promo_ids,
         view_count=listing.view_count or 0,
         favorites_count=listing.favorites_count or 0,
         deleted_at=listing.deleted_at,
         created_at=listing.created_at,
         updated_at=listing.updated_at,
-        owner=UserPublicRead.model_validate(listing.owner, from_attributes=True),
+        owner=owner_pub,
         images=imgs,
         is_owner=is_owner,
         is_favorite=is_favorite,

@@ -1,0 +1,110 @@
+"""ORM listing → API schemas (absolute image URLs, is_owner, image_urls)."""
+
+from __future__ import annotations
+
+import logging
+from decimal import Decimal
+
+from app.core.urlhelpers import public_asset_url
+from app.models.listing import Listing
+from app.models.user import User
+from app.schemas.category import CategoryRead
+from app.schemas.listing import ListingPublicRead, ListingWithOwnerRead
+from app.schemas.listing_image import ListingImageRead
+from app.schemas.user import UserPublicRead
+
+logger = logging.getLogger(__name__)
+
+
+def _image_urls(listing: Listing) -> list[str]:
+    return [public_asset_url(img.url) for img in (listing.images or [])]
+
+
+def listing_to_public_read(
+    listing: Listing,
+    *,
+    actor: User | None,
+    favorited_listing_ids: set[int] | None = None,
+) -> ListingPublicRead:
+    imgs = [ListingImageRead.model_validate(img, from_attributes=True) for img in (listing.images or [])]
+    urls = _image_urls(listing)
+    is_owner = bool(actor and actor.id == listing.owner_id)
+    fav_ids = favorited_listing_ids or set()
+    is_favorite = bool(actor and listing.id in fav_ids)
+    in_fav_set = listing.id in fav_ids
+    logger.debug(
+        "FAVORITE CHECK listing_id=%s in_favorited_ids=%s actor_id=%s",
+        listing.id,
+        in_fav_set,
+        actor.id if actor else None,
+    )
+    return ListingPublicRead(
+        id=listing.id,
+        title=listing.title or "",
+        description=listing.description or "",
+        price=listing.price if listing.price is not None else Decimal(0),
+        currency=listing.currency,
+        city=listing.city or "",
+        contact_phone=listing.contact_phone or "",
+        latitude=listing.latitude,
+        longitude=listing.longitude,
+        status=listing.status,
+        is_boosted=listing.is_boosted,
+        view_count=listing.view_count or 0,
+        favorites_count=listing.favorites_count or 0,
+        created_at=listing.created_at,
+        updated_at=listing.updated_at,
+        owner=UserPublicRead.model_validate(listing.owner, from_attributes=True),
+        category=CategoryRead.model_validate(listing.category, from_attributes=True),
+        images=imgs,
+        is_owner=is_owner,
+        is_favorite=is_favorite,
+        user_id=listing.owner_id,
+        image_urls=urls,
+    )
+
+
+def listing_to_with_owner_read(
+    listing: Listing,
+    *,
+    actor: User | None,
+    favorited_listing_ids: set[int] | None = None,
+) -> ListingWithOwnerRead:
+    imgs = [ListingImageRead.model_validate(img, from_attributes=True) for img in (listing.images or [])]
+    urls = _image_urls(listing)
+    is_owner = bool(actor and actor.id == listing.owner_id)
+    fav_ids = favorited_listing_ids or set()
+    is_favorite = bool(actor and listing.id in fav_ids)
+    in_fav_set = listing.id in fav_ids
+    logger.debug(
+        "FAVORITE CHECK listing_id=%s in_favorited_ids=%s actor_id=%s is_owner=%s",
+        listing.id,
+        in_fav_set,
+        actor.id if actor else None,
+        is_owner,
+    )
+    return ListingWithOwnerRead(
+        id=listing.id,
+        owner_id=listing.owner_id,
+        category_id=listing.category_id,
+        title=listing.title,
+        description=listing.description,
+        price=listing.price,
+        currency=listing.currency,
+        city=listing.city,
+        contact_phone=listing.contact_phone,
+        latitude=listing.latitude,
+        longitude=listing.longitude,
+        status=listing.status,
+        is_boosted=listing.is_boosted,
+        view_count=listing.view_count or 0,
+        favorites_count=listing.favorites_count or 0,
+        deleted_at=listing.deleted_at,
+        created_at=listing.created_at,
+        updated_at=listing.updated_at,
+        owner=UserPublicRead.model_validate(listing.owner, from_attributes=True),
+        images=imgs,
+        is_owner=is_owner,
+        is_favorite=is_favorite,
+        image_urls=urls,
+    )

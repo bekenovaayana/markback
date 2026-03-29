@@ -135,6 +135,9 @@ if __name__ == "__main__":
     listing_id = int(listing["id"])
     print("CREATE_LISTING", st, listing_id)
 
+    st_pub, _ = post_json(f"/listings/{listing_id}/publish", {}, token=token_owner)
+    print("PUBLISH_LISTING", st_pub)
+
     # listing ownership check: other user cannot promote owner's listing
     body = expect_http_error(lambda: post_json("/promotions/checkout", {"listing_id": listing_id, "days": 7}, token_other), 403)
     print("PROMO_OWNERSHIP_403", body)

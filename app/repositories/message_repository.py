@@ -39,8 +39,13 @@ class MessageRepository(BaseRepository[Message]):
         page: int = 1,
         page_size: int = 50,
         with_sender: bool = False,
+        order: str = "asc",
     ) -> tuple[list[Message], int]:
-        stmt = select(Message).where(Message.conversation_id == conversation_id).order_by(Message.sent_at.asc(), Message.id.asc())
+        stmt = select(Message).where(Message.conversation_id == conversation_id)
+        if order == "desc":
+            stmt = stmt.order_by(Message.sent_at.desc(), Message.id.desc())
+        else:
+            stmt = stmt.order_by(Message.sent_at.asc(), Message.id.asc())
         if with_sender:
             stmt = stmt.options(joinedload(Message.sender), selectinload(Message.attachments))
         return self._paginate(stmt, page=page, page_size=page_size)

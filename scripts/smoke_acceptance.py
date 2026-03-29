@@ -166,6 +166,9 @@ if __name__ == "__main__":
         token=token,
     )
     print("CREATE_LISTING", listing_status, listing_payload["id"])
+    lid = listing_payload["id"]
+    pub_status, _ = post_json(f"http://localhost:8000/listings/{lid}/publish", {}, token=token)
+    print("PUBLISH_LISTING", pub_status)
 
     for query in (
         "q=acer",

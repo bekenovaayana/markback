@@ -3,7 +3,9 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI
+from starlette.requests import Request
+from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -12,6 +14,7 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from app.api.api_router import api_router
 from app.core.config import settings
+from app.core.urlhelpers import bind_request_public_base_url, reset_request_public_base_url
 from app.db.base import Base
 from app.db.seed_marketplace_categories import ensure_marketplace_categories
 from app.db.session import SessionLocal, engine
@@ -22,16 +25,22 @@ logger = logging.getLogger(__name__)
 
 app = FastAPI(title=settings.APP_NAME)
 
+
+@app.middleware("http")
+async def public_asset_base_url_middleware(request: Request, call_next):
+    token = bind_request_public_base_url(request)
+    try:
+        return await call_next(request)
+    finally:
+        reset_request_public_base_url(token)
+
+
 # Allow any localhost / 127.0.0.1 origin regardless of port.
 # The regex covers both http and https and any port number so that
 # the Flutter web dev server (random high port) is always accepted.
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost",
-        "http://127.0.0.1",
-    ],
-    allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$",
+    allow_origins=["*"],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -55,20 +64,14 @@ async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONR
 
 @app.exception_handler(RequestValidationError)
 async def request_validation_exception_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
-    errors: list[dict] = []
-    for err in exc.errors():
-        loc = err.get("loc") or ()
-        field = None
-        if isinstance(loc, (list, tuple)):
-            # Typically: ("body","field") or ("query","field")
-            field = ".".join(str(p) for p in loc[1:]) if len(loc) > 1 else str(loc[0]) if loc else None
-        errors.append(
-            {
-                "field": field,
-                "message": err.get("msg", "Invalid value"),
-            }
-        )
-    return JSONResponse(status_code=422, content={"errors": errors})
+    """FastAPI-style ``detail`` list (``loc``, ``msg``, …) for mobile form mapping."""
+    logger.warning(
+        "validation error %s %s: %s",
+        request.method,
+        request.url.path,
+        jsonable_encoder(exc.errors()),
+    )
+    return JSONResponse(status_code=422, content={"detail": jsonable_encoder(exc.errors())})
 
 
 app.include_router(api_router)

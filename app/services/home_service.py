@@ -3,8 +3,10 @@ from __future__ import annotations
 from sqlalchemy.orm import Session
 
 from app.models.user import User
+from app.repositories.favorite_repository import FavoriteRepository
 from app.schemas.home import HomeRead
 from app.services.category_service import CategoryService
+from app.services.listing_serializers import listing_to_public_read
 from app.services.listing_service import ListingService
 
 
@@ -40,8 +42,14 @@ class HomeService:
             sort="newest",
             with_owner=True,
         )
+        all_ids = list(dict.fromkeys([x.id for x in recommended] + [x.id for x in latest]))
+        fav_ids = (
+            FavoriteRepository(self.db).listing_ids_favorited_by_user(user_id=actor.id, listing_ids=all_ids)
+            if actor
+            else set()
+        )
         return HomeRead(
             categories=self.categories.list_public(limit=categories_limit),
-            recommended=recommended,
-            latest=latest,
+            recommended=[listing_to_public_read(x, actor=actor, favorited_listing_ids=fav_ids) for x in recommended],
+            latest=[listing_to_public_read(x, actor=actor, favorited_listing_ids=fav_ids) for x in latest],
         )

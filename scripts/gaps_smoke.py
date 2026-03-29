@@ -81,12 +81,15 @@ if __name__ == "__main__":
             "currency": "USD",
             "city": "Bishkek",
             "contact_phone": "+996 555 00 11 22",
-            "images": [],
+            "images": [{"url": f"{BASE_URL}/uploads/listings/placeholder.png", "sort_order": 0}],
         },
         token=access_token,
     )
     assert listing_status == 201, f"create listing failed: {listing_status}, {listing_body}"
     listing_id = int(listing_body["id"])
+
+    pub_status, _ = _request("POST", f"/listings/{listing_id}/publish", {}, token=access_token)
+    assert pub_status == 200, f"publish failed: {pub_status}"
 
     # A, B, C: public profile + listings + missing user
     profile_status, profile_body = _request("GET", f"/users/{user_id}")

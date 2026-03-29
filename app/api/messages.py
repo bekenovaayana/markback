@@ -8,6 +8,7 @@ from app.db.session import get_db
 from app.models.user import User
 from app.schemas.common import Page, PageMeta
 from app.schemas.message import MarkReadResponse, MessageCreate, MessageWithSenderRead
+from app.services.message_serializers import message_to_with_sender_read
 from app.services.message_service import MessageService
 
 
@@ -39,6 +40,11 @@ def list_messages(
     current_user: User = Depends(get_current_user),
     page: int = Query(1, ge=1),
     page_size: int = Query(50, ge=1, le=200),
+    order: str = Query(
+        "asc",
+        description="**asc** = oldest first. **desc** = newest first (page 1 = latest).",
+        pattern="^(asc|desc)$",
+    ),
 ) -> Page[MessageWithSenderRead]:
     items, total = MessageService(db).list_messages(
         actor=current_user,
@@ -46,9 +52,14 @@ def list_messages(
         page=page,
         page_size=page_size,
         with_sender=True,
+        order=order,
     )
     total_pages = (total + page_size - 1) // page_size if page_size else 0
-    return Page(items=items, meta=PageMeta(page=page, page_size=page_size, total_items=total, total_pages=total_pages))
+    wrapped = [message_to_with_sender_read(m, viewer_user_id=current_user.id) for m in items]
+    return Page(
+        items=wrapped,
+        meta=PageMeta(page=page, page_size=page_size, total_items=total, total_pages=total_pages),
+    )
 
 
 @router.post("/{conversation_id}/mark-read", response_model=MarkReadResponse)

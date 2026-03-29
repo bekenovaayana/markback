@@ -29,6 +29,9 @@ class Notification(Base, TimestampMixin):
     user_id: Mapped[int] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
     )
+    actor_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
 
     notification_type: Mapped[NotificationType] = mapped_column(
         Enum(NotificationType, name="notification_type", values_callable=lambda x: [e.value for e in x]),
@@ -44,7 +47,8 @@ class Notification(Base, TimestampMixin):
     is_read: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="0")
     read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
-    user = relationship("User", back_populates="notifications")
+    user = relationship("User", back_populates="notifications", foreign_keys=[user_id])
+    actor = relationship("User", foreign_keys=[actor_id])
 
 
 Index("ix_notifications_user_is_read", Notification.user_id, Notification.is_read)

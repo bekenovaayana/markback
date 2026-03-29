@@ -17,16 +17,18 @@ class FavoriteService:
         self.favorites = FavoriteRepository(db)
         self.listings = ListingRepository(db)
 
-    def add_favorite(self, *, actor: User, listing_id: int) -> Favorite:
+    def add_favorite(self, *, actor: User, listing_id: int) -> tuple[Favorite, bool]:
         listing = self.listings.get_by_id(listing_id)
         if not listing or listing.deleted_at is not None or listing.status != ListingStatus.ACTIVE:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Listing not found")
 
-        if self.favorites.exists(user_id=actor.id, listing_id=listing_id):
-            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Already favorited")
+        existing = self.favorites.get_by_user_and_listing(user_id=actor.id, listing_id=listing_id)
+        if existing is not None:
+            return (existing, False)
 
         fav = Favorite(user_id=actor.id, listing_id=listing_id)
         self.favorites.create(fav)
+        listing.favorites_count = (listing.favorites_count or 0) + 1
         self.db.flush()
         title = listing.title or "Listing"
         NotificationService(self.db).notify_listing_favorited(
@@ -37,13 +39,16 @@ class FavoriteService:
             favoriter_name=actor.full_name or "Someone",
         )
         self.db.commit()
-        return fav
+        return (fav, True)
 
     def remove_favorite(self, *, actor: User, listing_id: int) -> None:
         fav = self.favorites.get_by_user_and_listing(user_id=actor.id, listing_id=listing_id)
         if not fav:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Favorite not found")
+        listing = self.listings.get_by_id(listing_id)
         self.favorites.delete(fav)
+        if listing is not None:
+            listing.favorites_count = max(0, (listing.favorites_count or 0) - 1)
         self.db.commit()
 
     def list_favorites(self, *, actor: User, page: int = 1, page_size: int = 20) -> tuple[list[Favorite], int]:

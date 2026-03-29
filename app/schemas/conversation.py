@@ -12,10 +12,25 @@ from app.schemas.user import UserPublicRead
 class ConversationCreate(BaseSchema):
     participant_id: int = Field(
         gt=0,
-        validation_alias=AliasChoices("participant_id", "recipient_id", "other_user_id"),
-        description="The other user id (aliases: recipient_id, other_user_id)",
+        validation_alias=AliasChoices("participant_id", "recipient_id", "other_user_id", "seller_id"),
+        description="The other user id (seller). Aliases: seller_id, recipient_id, other_user_id.",
     )
-    listing_id: int | None = Field(default=None, gt=0, description="Optional listing context")
+    listing_id: int | None = Field(
+        default=None,
+        gt=0,
+        validation_alias=AliasChoices("listing_id", "listingId"),
+        description="Listing context (recommended for marketplace chat: one thread per listing + pair).",
+    )
+
+
+class ConversationFromListingCreate(BaseSchema):
+    """Start or resume chat with the listing owner (buyer flow — same pattern as Lalafo)."""
+
+    listing_id: int = Field(
+        gt=0,
+        validation_alias=AliasChoices("listing_id", "listingId"),
+        description="Active or sold listing id; server sets the other participant to the owner.",
+    )
 
 
 class ConversationUpdate(BaseSchema):
@@ -32,12 +47,14 @@ class ConversationRead(BaseSchema, TimestampFields):
 class ConversationWithParticipantsRead(ConversationRead):
     participant_a: UserPublicRead
     participant_b: UserPublicRead
+    peer: UserPublicRead = Field(description="The other participant (use for chat list title / avatar)")
     listing: ListingRead | None = None
     last_message_text: str | None = None
     last_message_at: datetime | None = None
     unread_count: int = 0
     listing_title: str | None = None
     listing_price: float | None = None
+    listing_currency: str | None = Field(default=None, description="Listing currency code for price display")
     listing_image_url: str | None = None
 
 

@@ -1,9 +1,10 @@
 from __future__ import annotations
 
+import logging
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
-from fastapi import HTTPException, status
+from fastapi import HTTPException, UploadFile, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -15,8 +16,10 @@ from app.repositories.category_repository import CategoryRepository
 from app.repositories.favorite_repository import FavoriteRepository
 from app.repositories.listing_repository import ListingRepository
 from app.services.notification_service import NotificationService
+from app.services.upload_service import UploadService
 
 CONTACT_INTENT_THROTTLE_HOURS = 24
+logger = logging.getLogger(__name__)
 
 
 class ListingService:
@@ -71,7 +74,7 @@ class ListingService:
         title: str | None = None,
         description: str | None = None,
         price: Decimal | None = None,
-        currency: str = "USD",
+        currency: str = "KGS",
         city: str | None = None,
         contact_phone: str | None = None,
         latitude: Decimal | None = None,
@@ -80,6 +83,14 @@ class ListingService:
     ) -> Listing:
         if category_id is not None and not self.categories.get_by_id(category_id):
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Category not found")
+        img_count = len(images) if images else 0
+        logger.info(
+            "listing.draft.create owner_id=%s category_id=%s image_count=%s title_set=%s",
+            owner.id,
+            category_id,
+            img_count,
+            title is not None,
+        )
         listing = Listing(
             owner_id=owner.id,
             category_id=category_id,
@@ -135,6 +146,8 @@ class ListingService:
         min_price: Decimal | None = None,
         max_price: Decimal | None = None,
         sort: str = "newest",
+        viewer_lat: Decimal | None = None,
+        viewer_lng: Decimal | None = None,
         actor: User | None = None,
         include_facets: bool = False,
         with_owner: bool = True,
@@ -167,6 +180,8 @@ class ListingService:
             max_price=max_price,
             sort=effective_sort,
             affinity_category_ids=affinity_category_ids,
+            viewer_lat=viewer_lat,
+            viewer_lng=viewer_lng,
             with_owner=with_owner,
         )
         facets = None
@@ -192,6 +207,13 @@ class ListingService:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Category not found")
 
         if images is not None:
+            logger.info(
+                "listing.update images_replace listing_id=%s owner_id=%s new_image_count=%s urls_sample=%s",
+                listing_id,
+                actor.id,
+                len(images),
+                [str(i.get("url", ""))[:80] for i in images[:3]],
+            )
             listing.images = self._build_images(images)
 
         updated = self.listings.update(listing, data)
@@ -211,10 +233,32 @@ class ListingService:
         if "category_id" in data and data["category_id"] is not None and not self.categories.get_by_id(data["category_id"]):
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Category not found")
         if images is not None:
+            logger.info(
+                "listing.draft.update images_replace listing_id=%s owner_id=%s new_image_count=%s",
+                listing_id,
+                actor.id,
+                len(images),
+            )
             listing.images = self._build_images(images)
         updated = self.listings.update(listing, data)
         self.db.commit()
         return updated
+
+    def add_listing_media(self, *, listing_id: int, actor: User, upload_file: UploadFile) -> tuple[str, int]:
+        listing = self.listings.get_by_id(listing_id, with_owner=True)
+        if not listing or listing.deleted_at is not None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Listing not found")
+        if listing.owner_id != actor.id:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not allowed")
+
+        uploaded = UploadService().upload_listing_attachment(upload_file=upload_file)
+        next_order = max((img.sort_order for img in (listing.images or [])), default=-1) + 1
+        new_img = ListingImage(listing_id=listing.id, url=uploaded.url, sort_order=next_order)
+        self.db.add(new_img)
+        self.db.flush()
+        self.db.commit()
+        self.db.refresh(new_img)
+        return new_img.url, new_img.sort_order
 
     def reorder_images(self, *, listing_id: int, actor: User, images: list[dict]) -> Listing:
         listing = self.listings.get_by_id(listing_id)
@@ -235,6 +279,13 @@ class ListingService:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not allowed")
         missing_fields = self._get_missing_publish_fields(listing)
         if missing_fields:
+            logger.warning(
+                "listing.publish.blocked listing_id=%s owner_id=%s missing_fields=%s stored_image_count=%s",
+                listing_id,
+                actor.id,
+                missing_fields,
+                len(listing.images or []),
+            )
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                 detail={"message": "Draft is incomplete", "missing_fields": missing_fields},
@@ -311,11 +362,12 @@ class ListingService:
             with_owner=True,
         )
 
-    def record_contact_intent(self, *, actor: User, listing_id: int) -> None:
+    def record_contact_intent(self, *, actor: User, listing_id: int) -> str:
         """Persist a contact intent and optionally notify the listing owner.
 
-        Throttled to one successful request per (actor, listing) every 24 hours.
-        Separate from chat: expresses interest in the seller's phone / callback, not a new_message notification.
+        Idempotent within ``CONTACT_INTENT_THROTTLE_HOURS`` (so rapid repeats within a few seconds, e.g. from
+        Flutter, return **200** without error): duplicate calls use a stable message and do not enqueue
+        another notification.
         """
         listing = self.listings.get_by_id(listing_id)
         if not listing or listing.deleted_at is not None or listing.status != ListingStatus.ACTIVE:
@@ -342,10 +394,7 @@ class ListingService:
                 prev_at = prev_at.replace(tzinfo=timezone.utc)
             delta = datetime.now(timezone.utc) - prev_at
             if delta < timedelta(hours=CONTACT_INTENT_THROTTLE_HOURS):
-                raise HTTPException(
-                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                    detail="Contact request limit: one per listing every 24 hours",
-                )
+                return "Contact request already recorded"
 
         self.db.add(ListingContactIntent(actor_user_id=actor.id, listing_id=listing_id))
         self.db.flush()
@@ -359,6 +408,7 @@ class ListingService:
             requester_name=actor.full_name or "Someone",
         )
         self.db.commit()
+        return "Contact request recorded"
 
     def soft_delete_listing(self, *, listing_id: int, actor: User) -> Listing:
         listing = self.listings.get_by_id(listing_id)

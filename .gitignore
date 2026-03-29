@@ -11,6 +11,7 @@ env/
 # Tests / local DB
 .pytest_cache/
 *.sqlite3
+*.db
 
 # Local uploads (generated at runtime)
 uploads/

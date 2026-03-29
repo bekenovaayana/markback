@@ -21,11 +21,13 @@ def list_notifications(
     page_size: int = Query(20, ge=1, le=100),
     unread_only: bool = Query(False, description="Return only unread notifications"),
 ) -> Page[NotificationRead]:
-    items, total = NotificationService(db).list_notifications(
+    svc = NotificationService(db)
+    items, total = svc.list_notifications(
         actor=current_user, page=page, page_size=page_size, unread_only=unread_only
     )
+    reads = svc.notifications_to_read(items)
     total_pages = (total + page_size - 1) // page_size if page_size else 0
-    return Page(items=items, meta=PageMeta(page=page, page_size=page_size, total_items=total, total_pages=total_pages))
+    return Page(items=reads, meta=PageMeta(page=page, page_size=page_size, total_items=total, total_pages=total_pages))
 
 
 @router.get("/unread-count", response_model=NotificationUnreadCountRead)

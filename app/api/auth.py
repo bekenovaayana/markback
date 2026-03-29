@@ -6,7 +6,9 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.exc import OperationalError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from app.core.dependencies import get_current_user
 from app.db.session import get_db
+from app.models.user import User
 from app.schemas.auth import (
     ForgotPasswordRequest,
     ForgotPasswordResponse,
@@ -22,6 +24,19 @@ from app.services.auth_service import AuthService
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/auth", tags=["auth"])
+
+
+@router.get(
+    "/me",
+    response_model=UserRead,
+    summary="Current user (alias of GET /users/me)",
+    description=(
+        "Flutter and some clients call **GET /auth/me** after login. "
+        "This route is identical to **GET /users/me** (requires `Authorization: Bearer …`)."
+    ),
+)
+def auth_me(current_user: User = Depends(get_current_user)) -> User:
+    return current_user
 
 
 @router.post("/register", response_model=UserRead, status_code=status.HTTP_201_CREATED)

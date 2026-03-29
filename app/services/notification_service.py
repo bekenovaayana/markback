@@ -3,9 +3,12 @@ from __future__ import annotations
 from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 
+from app.models.listing import Listing
 from app.models.notification import Notification, NotificationType
 from app.models.user import User
 from app.repositories.notification_repository import NotificationRepository
+from app.schemas.notification import NotificationListingSummary, NotificationRead
+from app.schemas.user import UserPublicRead
 
 
 class NotificationService:
@@ -21,6 +24,7 @@ class NotificationService:
         self,
         *,
         recipient_id: int,
+        sender_id: int,
         sender_name: str,
         conversation_id: int,
     ) -> Notification | None:
@@ -34,8 +38,9 @@ class NotificationService:
             body=f"{sender_name} sent you a message",
             entity_type="conversation",
             entity_id=conversation_id,
+            actor_id=sender_id,
         )
-        self.db.commit()
+        self.db.flush()
         return n
 
     def notify_listing_favorited(
@@ -60,8 +65,9 @@ class NotificationService:
             body=f'{favoriter_name} added "{safe_title}" to favorites',
             entity_type="listing",
             entity_id=listing_id,
+            actor_id=favoriter_id,
         )
-        self.db.commit()
+        self.db.flush()
         return n
 
     def notify_contact_request(
@@ -86,8 +92,9 @@ class NotificationService:
             body=f'{requester_name} wants to contact you about "{safe_title}"',
             entity_type="listing",
             entity_id=listing_id,
+            actor_id=requester_id,
         )
-        self.db.commit()
+        self.db.flush()
         return n
 
     def notify_listing_approved(self, *, owner_id: int, listing_id: int, listing_title: str) -> Notification:
@@ -99,7 +106,7 @@ class NotificationService:
             entity_type="listing",
             entity_id=listing_id,
         )
-        self.db.commit()
+        self.db.flush()
         return n
 
     def notify_listing_rejected(
@@ -116,7 +123,7 @@ class NotificationService:
             entity_type="listing",
             entity_id=listing_id,
         )
-        self.db.commit()
+        self.db.flush()
         return n
 
     def notify_payment_successful(self, *, user_id: int, payment_id: int, amount: str) -> Notification:
@@ -128,7 +135,7 @@ class NotificationService:
             entity_type="payment",
             entity_id=payment_id,
         )
-        self.db.commit()
+        self.db.flush()
         return n
 
     def notify_promotion_activated(self, *, user_id: int, promotion_id: int, listing_title: str) -> Notification:
@@ -140,7 +147,7 @@ class NotificationService:
             entity_type="promotion",
             entity_id=promotion_id,
         )
-        self.db.commit()
+        self.db.flush()
         return n
 
     def notify_promotion_expired(self, *, user_id: int, promotion_id: int, listing_title: str) -> Notification:
@@ -152,7 +159,7 @@ class NotificationService:
             entity_type="promotion",
             entity_id=promotion_id,
         )
-        self.db.commit()
+        self.db.flush()
         return n
 
     # ------------------------------------------------------------------ #
@@ -170,6 +177,48 @@ class NotificationService:
         return self.repo.list_for_user(
             user_id=actor.id, page=page, page_size=page_size, unread_only=unread_only
         )
+
+    def notifications_to_read(self, notifications: list[Notification]) -> list[NotificationRead]:
+        if not notifications:
+            return []
+        actor_ids = {n.actor_id for n in notifications if n.actor_id}
+        listing_ids = {
+            n.entity_id for n in notifications if n.entity_type == "listing" and n.entity_id is not None
+        }
+        actors: dict[int, UserPublicRead] = {}
+        if actor_ids:
+            for u in self.db.query(User).filter(User.id.in_(actor_ids)).all():
+                actors[u.id] = UserPublicRead.model_validate(u, from_attributes=True)
+        listings: dict[int, NotificationListingSummary] = {}
+        if listing_ids:
+            for li in self.db.query(Listing).filter(Listing.id.in_(listing_ids)).all():
+                listings[li.id] = NotificationListingSummary(id=li.id, title=li.title)
+        out: list[NotificationRead] = []
+        for n in notifications:
+            listing_summary = (
+                listings.get(n.entity_id)
+                if n.entity_type == "listing" and n.entity_id is not None
+                else None
+            )
+            out.append(
+                NotificationRead(
+                    id=n.id,
+                    user_id=n.user_id,
+                    actor_id=n.actor_id,
+                    notification_type=n.notification_type,
+                    title=n.title,
+                    body=n.body,
+                    entity_type=n.entity_type,
+                    entity_id=n.entity_id,
+                    is_read=n.is_read,
+                    read_at=n.read_at,
+                    created_at=n.created_at,
+                    updated_at=n.updated_at,
+                    actor=actors.get(n.actor_id) if n.actor_id else None,
+                    listing=listing_summary,
+                )
+            )
+        return out
 
     def unread_count(self, *, actor: User) -> int:
         return self.repo.unread_count(user_id=actor.id)

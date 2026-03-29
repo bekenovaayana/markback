@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from datetime import datetime, timezone
+
 from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 
@@ -94,6 +96,10 @@ class MessageService:
 
         self.messages.create(msg)
 
+        convo_row = self.conversations.get_by_id(conversation_id)
+        if convo_row is not None:
+            convo_row.updated_at = datetime.now(timezone.utc)
+
         # Notify the other participant about the new message.
         recipient_id = (
             convo.participant_b_id if actor.id == convo.participant_a_id else convo.participant_a_id
@@ -101,6 +107,7 @@ class MessageService:
         sender_name = actor.full_name or "Someone"
         NotificationService(self.db).notify_new_message(
             recipient_id=recipient_id,
+            sender_id=actor.id,
             sender_name=sender_name,
             conversation_id=conversation_id,
         )
@@ -115,6 +122,7 @@ class MessageService:
         page: int = 1,
         page_size: int = 50,
         with_sender: bool = True,
+        order: str = "asc",
     ) -> tuple[list[Message], int]:
         convo = self.conversations.get_by_id(conversation_id)
         if not convo:
@@ -122,11 +130,13 @@ class MessageService:
         if actor.id not in (convo.participant_a_id, convo.participant_b_id):
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not allowed")
 
+        ord_norm = order if order in ("asc", "desc") else "asc"
         return self.messages.list_by_conversation_id(
             conversation_id=conversation_id,
             page=page,
             page_size=page_size,
             with_sender=with_sender,
+            order=ord_norm,
         )
 
     def mark_read(self, *, actor: User, conversation_id: int) -> int:

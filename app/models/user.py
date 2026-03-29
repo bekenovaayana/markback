@@ -66,7 +66,12 @@ class User(Base, TimestampMixin):
     messages_sent = relationship("Message", back_populates="sender")
     payments = relationship("Payment", back_populates="user")
     promotions = relationship("Promotion", back_populates="user")
-    notifications = relationship("Notification", back_populates="user", cascade="all, delete-orphan")
+    notifications = relationship(
+        "Notification",
+        back_populates="user",
+        foreign_keys="Notification.user_id",
+        cascade="all, delete-orphan",
+    )
     reports_submitted = relationship("Report", foreign_keys="Report.reporter_user_id", back_populates="reporter")
     reports_reviewed = relationship("Report", foreign_keys="Report.reviewed_by_admin_id", back_populates="reviewed_by_admin")
     admin_audit_logs = relationship("AdminAuditLog", foreign_keys="AdminAuditLog.admin_user_id", back_populates="admin_user")

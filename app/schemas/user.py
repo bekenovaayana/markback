@@ -3,8 +3,9 @@ from __future__ import annotations
 from datetime import datetime
 import re
 
-from pydantic import EmailStr, Field, field_validator
+from pydantic import EmailStr, Field, field_serializer, field_validator
 
+from app.core.urlhelpers import public_asset_url
 from app.models.user import UserStatus, UserTheme
 from app.schemas.common import BaseSchema, TimestampFields
 
@@ -136,6 +137,12 @@ class UserRead(BaseSchema, TimestampFields):
     status: UserStatus
     last_seen_at: datetime | None
 
+    @field_serializer("avatar_url", when_used="json")
+    def _serialize_avatar_url_json(self, value: str | None) -> str | None:
+        if not value or not value.strip():
+            return None
+        return public_asset_url(value)
+
 
 class ChangePasswordRequest(BaseSchema):
     current_password: str = Field(min_length=1, max_length=128, description="Current account password")
@@ -147,9 +154,13 @@ class DetailMessage(BaseSchema):
 
 
 class AvatarUploadResponse(BaseSchema):
-    avatar_url: str = Field(description="Public avatar URL/path")
+    avatar_url: str = Field(description="Absolute public avatar URL for Image.network")
     content_type: str = Field(description="Uploaded file MIME type")
     size_bytes: int = Field(ge=0, description="Uploaded file size in bytes")
+
+    @field_serializer("avatar_url", when_used="json")
+    def _serialize_avatar_upload_url(self, value: str) -> str:
+        return public_asset_url(value)
 
 
 class UserPublicRead(BaseSchema, TimestampFields):
@@ -161,6 +172,12 @@ class UserPublicRead(BaseSchema, TimestampFields):
     active_listings_count: int = 0
     profile_completed: bool = False
     trust_score: int = Field(default=0, ge=0, le=100)
+
+    @field_serializer("avatar_url", when_used="json")
+    def _serialize_public_avatar_url_json(self, value: str | None) -> str | None:
+        if not value or not value.strip():
+            return None
+        return public_asset_url(value)
 
 
 class UserCompletenessRead(BaseSchema):

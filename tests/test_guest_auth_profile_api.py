@@ -40,6 +40,7 @@ def test_guest_can_access_public_endpoints() -> None:
 
 def test_guest_gets_401_on_protected_endpoints() -> None:
     protected_checks = [
+        ("get", "/auth/me"),
         ("get", "/users/me"),
         ("patch", "/users/me"),
         ("post", "/users/me/avatar"),

@@ -6,6 +6,8 @@ class Settings(BaseSettings):
 
     ENV: str = "local"
     APP_NAME: str = "marketplace-api"
+    # Set true to print ``USER: <id>|None`` on each auth resolution (noisy; for debugging token issues).
+    AUTH_DEBUG_USER_LOG: bool = False
 
     # If provided, overrides all DB_* settings (works for MySQL or SQLite).
     DATABASE_URL: str | None = None
@@ -25,6 +27,9 @@ class Settings(BaseSettings):
     REFRESH_TOKEN_EXPIRE_DAYS: int = 30
     UPLOADS_DIR: str = "uploads"
     UPLOADS_URL_PREFIX: str = "/uploads"
+    # Public origin for absolute image/upload URLs (Flutter). Use http://10.0.2.2:8000 for Android emulator.
+    PUBLIC_BASE_URL: str | None = None
+    BASE_URL: str | None = None  # alias; if set, overrides PUBLIC_BASE_URL for URL building
 
     @property
     def sqlalchemy_database_uri(self) -> str:

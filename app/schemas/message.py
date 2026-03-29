@@ -58,6 +58,10 @@ class MessageRead(BaseSchema, TimestampFields):
 class MessageWithSenderRead(MessageRead):
     sender: UserPublicRead
     attachments: list[MessageAttachmentRead] = []
+    is_mine: bool = Field(
+        default=False,
+        description="True if the message was sent by the current user — align bubble **right**; else **left** (peer).",
+    )
 
 
 class MarkReadResponse(BaseSchema):

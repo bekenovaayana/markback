@@ -12,8 +12,10 @@ from app.schemas.message_attachment import MessageAttachmentUploadRead
 from app.schemas.upload import UploadedImageRead
 
 ALLOWED_IMAGE_MIME_TYPES = {"image/jpeg", "image/png", "image/webp"}
+ALLOWED_LISTING_VIDEO_MIME_TYPES = frozenset({"video/mp4", "video/webm", "video/quicktime"})
 ALLOWED_AVATAR_MIME_TYPES = {"image/jpeg", "image/png", "image/webp"}
 MAX_IMAGE_SIZE_BYTES = 67_108_864
+MAX_LISTING_VIDEO_BYTES = 104_857_600
 MAX_AVATAR_SIZE_BYTES = 10_485_760
 MAX_MESSAGE_ATTACHMENT_SIZE_BYTES = 20_971_520
 ALLOWED_MESSAGE_ATTACHMENT_MIME_TYPES = ALLOWED_IMAGE_MIME_TYPES | {"application/pdf"}
@@ -21,11 +23,122 @@ MIME_DEFAULT_SUFFIX = {
     "image/jpeg": ".jpg",
     "image/png": ".png",
     "image/webp": ".webp",
+    "image/heic": ".jpg",
+    "image/heif": ".jpg",
     "application/pdf": ".pdf",
+    "video/mp4": ".mp4",
+    "video/webm": ".webm",
+    "video/quicktime": ".mov",
 }
+
+HEIC_MIME_TYPES = frozenset({"image/heic", "image/heif"})
+
+
+def _register_heif_opener() -> None:
+    try:
+        from pillow_heif import register_heif_opener
+
+        register_heif_opener()
+    except ImportError:
+        pass
 
 
 class UploadService:
+    def upload_listing_public_image(self, *, upload_file: UploadFile) -> str:
+        """Canonical listing image upload for POST /uploads and POST /uploads/images.
+
+        Accepts JPEG, PNG, WebP, HEIC/HEIF, or ``application/octet-stream`` / missing
+        Content-Type when the payload decodes as one of those. HEIC/HEIF is stored as JPEG.
+        Video is rejected here (use POST /listing-media).
+        """
+        Image, ImageOps, UnidentifiedImageError = self._require_pillow()
+        _register_heif_opener()
+
+        payload = upload_file.file.read(MAX_IMAGE_SIZE_BYTES + 1)
+        if len(payload) > MAX_IMAGE_SIZE_BYTES:
+            raise HTTPException(
+                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                detail="File too large. Maximum size is 64 MB",
+            )
+
+        declared = (upload_file.content_type or "").strip().lower()
+        if declared == "image/jpg":
+            declared = "image/jpeg"
+        if declared in ALLOWED_LISTING_VIDEO_MIME_TYPES:
+            raise HTTPException(
+                status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+                detail="Video uploads are not supported on this endpoint; use POST /listing-media with listing_id.",
+            )
+
+        try:
+            with Image.open(io.BytesIO(payload)) as candidate:
+                candidate.verify()
+            img = Image.open(io.BytesIO(payload))
+            pil_format = (img.format or "").upper()
+        except (UnidentifiedImageError, OSError, SyntaxError) as exc:
+            raise HTTPException(
+                status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+                detail="Uploaded file is not a supported image (JPEG, PNG, WebP, HEIC/HEIF).",
+            ) from exc
+
+        is_heic_family = pil_format in ("HEIF", "HEIC")
+        if not is_heic_family and pil_format not in ("JPEG", "PNG", "WEBP"):
+            raise HTTPException(
+                status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+                detail="Uploaded file is not a supported image (JPEG, PNG, WebP, HEIC/HEIF).",
+            )
+
+        loose_decl = declared in ("", "application/octet-stream")
+        if not loose_decl:
+            expected_pil = {
+                "image/jpeg": "JPEG",
+                "image/png": "PNG",
+                "image/webp": "WEBP",
+                "image/heic": None,
+                "image/heif": None,
+            }.get(declared)
+            if declared in HEIC_MIME_TYPES:
+                if not is_heic_family:
+                    raise HTTPException(
+                        status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+                        detail="File signature does not match Content-Type",
+                    )
+            elif expected_pil is not None and pil_format != expected_pil:
+                raise HTTPException(
+                    status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+                    detail="File signature does not match Content-Type",
+                )
+            elif expected_pil is None and declared not in HEIC_MIME_TYPES.union(
+                {"image/jpeg", "image/png", "image/webp"}
+            ):
+                raise HTTPException(
+                    status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+                    detail=f"Unsupported Content-Type: {declared}",
+                )
+
+        target_dir = Path(settings.UPLOADS_DIR) / "listings"
+        target_dir.mkdir(parents=True, exist_ok=True)
+        safe_name = f"{uuid.uuid4().hex}"
+
+        if is_heic_family:
+            source = Image.open(io.BytesIO(payload))
+            source = ImageOps.exif_transpose(source)
+            rgb = self._to_rgb(source)
+            out_name = f"{safe_name}.jpg"
+            target_path = (target_dir / out_name).resolve()
+            if target_dir.resolve() not in target_path.parents:
+                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid upload path")
+            target_path.write_bytes(self._encode_jpeg(rgb))
+            return f"{settings.UPLOADS_URL_PREFIX}/listings/{out_name}"
+
+        suffix = {"JPEG": ".jpg", "PNG": ".png", "WEBP": ".webp"}[pil_format]
+        out_name = f"{safe_name}{suffix}"
+        target_path = (target_dir / out_name).resolve()
+        if target_dir.resolve() not in target_path.parents:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid upload path")
+        target_path.write_bytes(payload)
+        return f"{settings.UPLOADS_URL_PREFIX}/listings/{out_name}"
+
     @staticmethod
     def _require_pillow():
         try:
@@ -43,6 +156,31 @@ class UploadService:
             target_subdir="listings",
             max_size_bytes=MAX_IMAGE_SIZE_BYTES,
             max_size_label="64 MB",
+        )
+
+    def upload_listing_attachment(self, *, upload_file: UploadFile) -> UploadedImageRead:
+        """Image (validated) or listing video (stored as-is); used by /uploads/images and /listing-media."""
+        ct = upload_file.content_type or ""
+        if ct in ALLOWED_IMAGE_MIME_TYPES:
+            return self.upload_listing_image(upload_file=upload_file)
+        if ct in ALLOWED_LISTING_VIDEO_MIME_TYPES:
+            uploaded = self._upload_file(
+                upload_file=upload_file,
+                target_subdir="listings",
+                max_size_bytes=MAX_LISTING_VIDEO_BYTES,
+                max_size_label="100 MB",
+                allowed_mime_types=ALLOWED_LISTING_VIDEO_MIME_TYPES,
+                default_suffix=".mp4",
+            )
+            return UploadedImageRead(
+                url=str(uploaded["url"]),
+                content_type=str(uploaded["content_type"]),
+                size_bytes=int(uploaded["size_bytes"]),
+            )
+        allowed = sorted(ALLOWED_IMAGE_MIME_TYPES | ALLOWED_LISTING_VIDEO_MIME_TYPES)
+        raise HTTPException(
+            status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+            detail=f"Unsupported media type. Allowed: {', '.join(allowed)}",
         )
 
     def upload_avatar_image(self, *, upload_file: UploadFile) -> UploadedImageRead:

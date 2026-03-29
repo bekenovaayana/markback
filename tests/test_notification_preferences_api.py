@@ -158,14 +158,30 @@ def test_listing_favorited_notification_respects_flag() -> None:
     assert any(i["notification_type"] == "listing_favorited" for i in nf2.json()["items"])
 
 
+def test_favorite_post_idempotent_and_get_listing_is_favorite() -> None:
+    tok_seller, _ = _register("Seller Idem")
+    tok_buyer, _ = _register("Buyer Idem")
+    lid = _publish_min_listing(tok_seller, title="Watch")
+    h = {"Authorization": f"Bearer {tok_buyer}"}
+    fa = client.post(f"/favorites/{lid}", headers=h)
+    assert fa.status_code == 201, fa.text
+    fb = client.post(f"/favorites/{lid}", headers=h)
+    assert fb.status_code == 200, fb.text
+    g = client.get(f"/listings/{lid}", headers=h)
+    assert g.status_code == 200, g.text
+    assert g.json()["is_favorite"] is True
+
+
 def test_contact_intent_throttle_and_notification_flag() -> None:
     tok_seller, _ = _register("Seller C")
     tok_buyer, _ = _register("Buyer C")
     lid = _publish_min_listing(tok_seller, title="Desk")
     c1 = client.post(f"/listings/{lid}/contact-intent", headers={"Authorization": f"Bearer {tok_buyer}"})
-    assert c1.status_code == 201, c1.text
+    assert c1.status_code == 200, c1.text
+    assert c1.json()["detail"] == "Contact request recorded"
     c2 = client.post(f"/listings/{lid}/contact-intent", headers={"Authorization": f"Bearer {tok_buyer}"})
-    assert c2.status_code == 429, c2.text
+    assert c2.status_code == 200, c2.text
+    assert c2.json()["detail"] == "Contact request already recorded"
 
     client.patch(
         "/users/me",

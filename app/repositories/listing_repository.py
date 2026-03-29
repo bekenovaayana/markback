@@ -114,6 +114,8 @@ class ListingRepository(BaseRepository[Listing]):
         max_price: Decimal | None = None,
         sort: str = "newest",
         affinity_category_ids: list[int] | None = None,
+        viewer_lat: Decimal | None = None,
+        viewer_lng: Decimal | None = None,
         with_owner: bool = False,
     ) -> tuple[list[Listing], int]:
         stmt = select(Listing).where(Listing.status == ListingStatus.ACTIVE, Listing.deleted_at.is_(None))
@@ -143,10 +145,19 @@ class ListingRepository(BaseRepository[Listing]):
         if max_price is not None:
             stmt = stmt.where(Listing.price <= max_price)
 
-        if sort == "price_asc":
-            stmt = stmt.order_by(promo_rank.asc(), Listing.price.asc(), Listing.id.desc())
+        if sort == "distance":
+            if viewer_lat is None or viewer_lng is None:
+                stmt = stmt.order_by(promo_rank.asc(), Listing.created_at.desc(), Listing.id.desc())
+            else:
+                dlat = Listing.latitude - viewer_lat
+                dlng = Listing.longitude - viewer_lng
+                dist_sq = dlat * dlat + dlng * dlng
+                stmt = stmt.where(Listing.latitude.is_not(None), Listing.longitude.is_not(None))
+                stmt = stmt.order_by(promo_rank.asc(), dist_sq.asc(), Listing.id.desc())
+        elif sort == "price_asc":
+            stmt = stmt.order_by(promo_rank.asc(), Listing.price.asc().nulls_last(), Listing.id.desc())
         elif sort == "price_desc":
-            stmt = stmt.order_by(promo_rank.asc(), Listing.price.desc(), Listing.id.desc())
+            stmt = stmt.order_by(promo_rank.asc(), Listing.price.desc().nulls_last(), Listing.id.desc())
         elif sort == "recommended":
             affinity_case = case(
                 (Listing.category_id.in_(affinity_category_ids or []), 0),

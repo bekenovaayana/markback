@@ -37,6 +37,17 @@ class FavoriteRepository(BaseRepository[Favorite]):
         stmt = select(Favorite.id).where(and_(Favorite.user_id == user_id, Favorite.listing_id == listing_id)).limit(1)
         return self.db.execute(stmt).scalar_one_or_none() is not None
 
+    def listing_ids_favorited_by_user(self, *, user_id: int, listing_ids: list[int]) -> set[int]:
+        """Batch lookup for feed serialization (``is_favorite``)."""
+        if not listing_ids:
+            return set()
+        unique = list(dict.fromkeys(listing_ids))
+        stmt = select(Favorite.listing_id).where(
+            Favorite.user_id == user_id,
+            Favorite.listing_id.in_(unique),
+        )
+        return set(self.db.execute(stmt).scalars().all())
+
     def get_by_user_and_listing(self, *, user_id: int, listing_id: int) -> Favorite | None:
         stmt = select(Favorite).where(and_(Favorite.user_id == user_id, Favorite.listing_id == listing_id))
         return self.db.execute(stmt).scalar_one_or_none()

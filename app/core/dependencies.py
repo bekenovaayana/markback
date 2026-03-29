@@ -4,14 +4,20 @@ from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.core.security import decode_token
 from app.db.session import get_db
 from app.models.user import User, UserStatus
 from app.repositories.user_repository import UserRepository
 
-
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/auth/login")
 optional_oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/auth/login", auto_error=False)
+
+
+def _debug_log_user(user_id: int | None) -> None:
+    """Echo resolved user id when ``AUTH_DEBUG_USER_LOG`` is enabled (Flutter auth / favorites debugging)."""
+    if settings.AUTH_DEBUG_USER_LOG:
+        print("USER:", user_id)
 
 
 def _resolve_user_from_token(*, db: Session, token: str) -> User:
@@ -49,6 +55,7 @@ def get_optional_current_user(
     token: str | None = Depends(optional_oauth2_scheme),
 ) -> User | None:
     if not token:
+        _debug_log_user(None)
         return None
     return _resolve_user_from_token(db=db, token=token)
 

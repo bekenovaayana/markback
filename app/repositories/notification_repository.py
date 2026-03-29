@@ -82,9 +82,11 @@ class NotificationRepository:
         body: str | None = None,
         entity_type: str | None = None,
         entity_id: int | None = None,
+        actor_id: int | None = None,
     ) -> Notification:
         n = Notification(
             user_id=user_id,
+            actor_id=actor_id,
             notification_type=notification_type,
             title=title,
             body=body,
